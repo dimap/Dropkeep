@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { getSetting, setSetting, deleteSetting } from './db.ts';
+import {
+  createApiTokenRecord,
+  deleteSetting,
+  findApiTokenByHash,
+  getSetting,
+  setSetting,
+  touchApiTokenLastUsed,
+} from './db.ts';
+import type { ApiTokenRecord } from './types.ts';
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
@@ -251,6 +259,70 @@ export function verifySessionToken(token: string): boolean {
   }
 }
 
+// --- Persistent API Tokens (for browser extensions, Android apps, scripts) ---
+export const API_TOKEN_PREFIX = 'dk_';
+const API_TOKEN_TOUCH_INTERVAL_MS = 60 * 1000;
+
+function hashApiToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+export function createApiToken(name: string): { token: ApiTokenRecord; rawToken: string } {
+  const secretPart = crypto.randomBytes(32).toString('base64url');
+  const rawToken = `${API_TOKEN_PREFIX}${secretPart}`;
+  const tokenPrefix = rawToken.slice(0, 10);
+  const tokenHash = hashApiToken(rawToken);
+  const token = createApiTokenRecord({ name, tokenPrefix, tokenHash });
+  return { token, rawToken };
+}
+
+export function verifyApiToken(rawToken: string): ApiTokenRecord | null {
+  if (
+    typeof rawToken !== 'string' ||
+    !rawToken.startsWith(API_TOKEN_PREFIX) ||
+    rawToken.length < 24 ||
+    rawToken.length > 256
+  ) {
+    return null;
+  }
+
+  const candidateHash = hashApiToken(rawToken);
+  const record = findApiTokenByHash(candidateHash);
+  if (!record) return null;
+
+  const candidateBuf = Buffer.from(candidateHash, 'hex');
+  const storedBuf = Buffer.from(record.token_hash, 'hex');
+  if (candidateBuf.length !== storedBuf.length || !crypto.timingSafeEqual(candidateBuf, storedBuf)) {
+    return null;
+  }
+
+  const now = Date.now();
+  const lastUsedMs = record.last_used_at ? Date.parse(record.last_used_at) : Number.NaN;
+  if (!Number.isFinite(lastUsedMs) || now - lastUsedMs >= API_TOKEN_TOUCH_INTERVAL_MS) {
+    try {
+      touchApiTokenLastUsed(record.id);
+    } catch {
+      // non-fatal audit timestamp update
+    }
+  }
+
+  return {
+    id: record.id,
+    name: record.name,
+    token_prefix: record.token_prefix,
+    created_at: record.created_at,
+    last_used_at: record.last_used_at,
+  };
+}
+
+export function verifyAuthToken(token: string): 'session' | 'api_token' | 'none' {
+  if (!token || typeof token !== 'string') return 'none';
+  if (token.startsWith(API_TOKEN_PREFIX)) {
+    return verifyApiToken(token) ? 'api_token' : 'none';
+  }
+  return verifySessionToken(token) ? 'session' : 'none';
+}
+
 export function extractAuthFromRequest(req: Request): { token: string; via: 'bearer' | 'cookie' | 'none' } {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -264,9 +336,7 @@ export function extractAuthFromRequest(req: Request): { token: string; via: 'bea
   return { token: '', via: 'none' };
 }
 
-function isValidCookieMutationRequest(req: Request): boolean {
-  if (SAFE_METHODS.has(req.method.toUpperCase())) return true;
-
+function getRequestAllowedHosts(req: Request): Set<string> {
   const allowedHosts = new Set<string>();
   for (const candidate of [req.headers['x-forwarded-host'], req.headers.host]) {
     const host = String(candidate || '').split(',')[0].trim().toLowerCase();
@@ -279,7 +349,13 @@ function isValidCookieMutationRequest(req: Request): boolean {
       // ignore invalid APP_URL
     }
   }
+  return allowedHosts;
+}
 
+function isValidCookieMutationRequest(req: Request): boolean {
+  if (SAFE_METHODS.has(req.method.toUpperCase())) return true;
+
+  const allowedHosts = getRequestAllowedHosts(req);
   const originHeader = req.headers.origin;
   let originMatches = false;
   if (typeof originHeader === 'string' && originHeader) {
@@ -299,16 +375,178 @@ function isValidCookieMutationRequest(req: Request): boolean {
   return originMatches || xrw === 'dropkeep' || xrw === 'xmlhttprequest';
 }
 
+// --- Safe CORS for Browser Extensions & External Clients ---
+const EXTENSION_ORIGIN_RE = /^(chrome-extension|moz-extension|safari-web-extension):\/\/[a-zA-Z0-9._-]+$/;
+const CORS_SETTING_KEY = 'cors_allowed_origins';
+const MAX_CORS_ORIGINS = 30;
+
+export function normalizeCorsOrigin(raw: string): string | null {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed || trimmed === '*' || trimmed.includes('*')) return null;
+
+  if (EXTENSION_ORIGIN_RE.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+    if (parsed.pathname !== '' && parsed.pathname !== '/') return null;
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function getEnvCorsOrigins(): string[] {
+  const raw = process.env.CORS_ALLOWED_ORIGINS || '';
+  if (!raw.trim()) return [];
+  const seen = new Set<string>();
+  for (const part of raw.split(/[\s,]+/)) {
+    const normalized = normalizeCorsOrigin(part);
+    if (normalized) seen.add(normalized);
+  }
+  return Array.from(seen);
+}
+
+function getDbCorsOrigins(): string[] {
+  const raw = getSetting(CORS_SETTING_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const normalized = normalizeCorsOrigin(item);
+      if (normalized) seen.add(normalized);
+    }
+    return Array.from(seen);
+  } catch {
+    return [];
+  }
+}
+
+export function getCorsSettings(): { origins: string[]; envOrigins: string[] } {
+  return {
+    origins: getDbCorsOrigins(),
+    envOrigins: getEnvCorsOrigins(),
+  };
+}
+
+export function saveDbCorsOrigins(rawOrigins: string[]): string[] {
+  const normalizedList: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawItem of rawOrigins) {
+    const trimmed = typeof rawItem === 'string' ? rawItem.trim() : '';
+    if (!trimmed) continue;
+    const normalized = normalizeCorsOrigin(trimmed);
+    if (!normalized) {
+      throw new Error(
+        `Некорректный адрес источника: «${trimmed.slice(0, 80)}». Используйте формат https://example.com без «*» и путей.`
+      );
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      normalizedList.push(normalized);
+    }
+  }
+
+  if (normalizedList.length > MAX_CORS_ORIGINS) {
+    throw new Error(`Слишком много разрешённых источников (максимум ${MAX_CORS_ORIGINS}).`);
+  }
+
+  if (normalizedList.length === 0) {
+    deleteSetting(CORS_SETTING_KEY);
+  } else {
+    setSetting(CORS_SETTING_KEY, JSON.stringify(normalizedList));
+  }
+  return normalizedList;
+}
+
+function isAllowedCorsOrigin(req: Request, originHeader: string): boolean {
+  const trimmed = originHeader.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === '*' || trimmed.includes('*')) {
+    return false;
+  }
+
+  // Allow browser extensions (they authenticate via Bearer token; cookies are never allowed cross-origin)
+  if (EXTENSION_ORIGIN_RE.test(trimmed)) {
+    return true;
+  }
+
+  // Allow same-host origins
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      const allowedHosts = getRequestAllowedHosts(req);
+      if (allowedHosts.has(parsed.host.toLowerCase())) {
+        return true;
+      }
+      const normalized = parsed.origin.toLowerCase();
+      const configured = new Set([...getEnvCorsOrigins(), ...getDbCorsOrigins()]);
+      if (configured.has(normalized)) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
+}
+
+export function apiCorsMiddleware(req: Request, res: Response, next: NextFunction): void {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  res.vary('Origin');
+
+  if (origin && isAllowedCorsOrigin(req, origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+
+  if (req.method.toUpperCase() === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  next();
+}
+
 export function requireAuthMiddleware(req: Request, res: Response, next: NextFunction): void {
   const config = getAuthConfig();
+  const { token, via } = extractAuthFromRequest(req);
+
   if (!config.enabled) {
+    // Even in open mode, validate explicitly supplied API tokens so revoked tokens fail fast
+    // and API token privilege restrictions still apply.
+    if (via === 'bearer' && token.startsWith(API_TOKEN_PREFIX)) {
+      if (!verifyApiToken(token)) {
+        res.status(401).json({ error: 'API-токен недействителен или был отозван', authRequired: true });
+        return;
+      }
+      res.locals.authKind = 'api_token';
+      next();
+      return;
+    }
+    res.locals.authKind = 'open';
     next();
     return;
   }
 
-  const { token, via } = extractAuthFromRequest(req);
-  if (!token || !verifySessionToken(token)) {
+  const kind = verifyAuthToken(token);
+  if (kind === 'none') {
     res.status(401).json({ error: 'Сессия истекла или недействительна', authRequired: true });
+    return;
+  }
+
+  // Never accept persistent API tokens inside cookies; they must be sent via Authorization: Bearer
+  if (via === 'cookie' && kind === 'api_token') {
+    res.status(401).json({ error: 'API-токен должен передаваться через заголовок Authorization', authRequired: true });
     return;
   }
 
@@ -317,5 +555,16 @@ export function requireAuthMiddleware(req: Request, res: Response, next: NextFun
     return;
   }
 
+  res.locals.authKind = kind;
+  next();
+}
+
+export function requireWebSessionMiddleware(_req: Request, res: Response, next: NextFunction): void {
+  if (res.locals.authKind === 'api_token') {
+    res.status(403).json({
+      error: 'Эта операция доступна только из веб-интерфейса Dropkeep, а не по API-токену',
+    });
+    return;
+  }
   next();
 }

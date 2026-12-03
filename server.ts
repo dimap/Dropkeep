@@ -13,20 +13,27 @@ import {
   testAiConnection,
 } from './server/ai.ts';
 import {
+  API_TOKEN_PREFIX,
+  apiCorsMiddleware,
   checkLoginRateLimit,
   clearDbPassword,
   clearLoginFailures,
   clearSessionCookie,
+  createApiToken,
   createSessionToken,
   extractAuthFromRequest,
   getAuthConfig,
   getClientIp,
+  getCorsSettings,
   recordFailedLogin,
   requireAuthMiddleware,
+  requireWebSessionMiddleware,
+  saveDbCorsOrigins,
   setDbPassword,
   setSessionCookie,
+  verifyApiToken,
+  verifyAuthToken,
   verifyMasterPassword,
-  verifySessionToken,
 } from './server/auth.ts';
 import {
   addHighlight,
@@ -35,6 +42,7 @@ import {
   createBookmark,
   createCollection,
   deleteAllBookmarks,
+  deleteApiToken,
   deleteBookmarkPermanent,
   deleteCollection,
   deleteHighlight,
@@ -43,6 +51,7 @@ import {
   ensureCollectionPath,
   getBookmarkById,
   getSmartStats,
+  listApiTokens,
   listBookmarks,
   listCollections,
   listTags,
@@ -53,6 +62,7 @@ import {
   updateBookmarkSnapshot,
   updateCollection,
 } from './server/db.ts';
+import { buildExtensionZipBuffer } from './server/extensionZip.ts';
 import {
   exportBookmarksCsv,
   exportNetscapeHtml,
@@ -94,6 +104,8 @@ async function startServer(): Promise<void> {
   });
   app.use(express.json({ limit: '8mb' }));
 
+  app.use('/api', apiCorsMiddleware);
+
   // --- Healthcheck (used by Docker HEALTHCHECK) ---
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'dropkeep', timestamp: new Date().toISOString() });
@@ -103,13 +115,31 @@ async function startServer(): Promise<void> {
   app.get('/api/auth/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const config = getAuthConfig();
+    const { token, via } = extractAuthFromRequest(req);
+
     if (!config.enabled) {
-      res.json({ authEnabled: false, authenticated: true, source: 'none' });
+      if (via === 'bearer' && token.startsWith(API_TOKEN_PREFIX)) {
+        const valid = Boolean(verifyApiToken(token));
+        res.json({
+          authEnabled: false,
+          authenticated: valid,
+          source: 'none',
+          authKind: valid ? 'api_token' : 'none',
+        });
+        return;
+      }
+      res.json({ authEnabled: false, authenticated: true, source: 'none', authKind: 'open' });
       return;
     }
-    const { token } = extractAuthFromRequest(req);
-    const authenticated = verifySessionToken(token);
-    res.json({ authEnabled: true, authenticated, source: config.source });
+
+    const kind = verifyAuthToken(token);
+    const authenticated = kind === 'session' || (kind === 'api_token' && via === 'bearer');
+    res.json({
+      authEnabled: true,
+      authenticated,
+      source: config.source,
+      authKind: authenticated ? kind : 'none',
+    });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -176,7 +206,7 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  app.post('/api/auth/password', (req, res) => {
+  app.post('/api/auth/password', requireWebSessionMiddleware, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const config = getAuthConfig();
     if (config.source === 'env') {
@@ -204,6 +234,60 @@ async function startServer(): Promise<void> {
     const token = createSessionToken();
     setSessionCookie(req, res, token);
     res.json({ authEnabled: true, source: 'db', token });
+  });
+
+  // --- Persistent API Tokens (for browser extensions, Android apps, scripts) ---
+  app.get('/api/auth/tokens', requireWebSessionMiddleware, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ tokens: listApiTokens() });
+  });
+
+  app.post('/api/auth/tokens', requireWebSessionMiddleware, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      if (!name) {
+        res.status(400).json({ error: 'Укажите название токена (например: Chrome-расширение)' });
+        return;
+      }
+      const created = createApiToken(name);
+      res.status(201).json(created);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось создать API-токен',
+      });
+    }
+  });
+
+  app.delete('/api/auth/tokens/:id', requireWebSessionMiddleware, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const deleted = deleteApiToken(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Токен не найден' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  // --- CORS Allowed Origins for External Web Clients ---
+  app.get('/api/auth/cors', requireWebSessionMiddleware, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getCorsSettings());
+  });
+
+  app.post('/api/auth/cors', requireWebSessionMiddleware, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const rawOrigins = Array.isArray(req.body?.origins)
+        ? req.body.origins.filter((item: unknown): item is string => typeof item === 'string')
+        : [];
+      saveDbCorsOrigins(rawOrigins);
+      res.json(getCorsSettings());
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось сохранить список источников',
+      });
+    }
   });
 
   // --- Bootstrap / Sidebar Data ---
@@ -625,7 +709,7 @@ async function startServer(): Promise<void> {
     res.json({ removed });
   });
 
-  app.post('/api/bookmarks/delete-all', (req, res) => {
+  app.post('/api/bookmarks/delete-all', requireWebSessionMiddleware, (req, res) => {
     const deleteCollections = Boolean(req.body?.deleteCollections);
     const result = deleteAllBookmarks({ deleteCollections });
     res.json(result);
@@ -963,6 +1047,21 @@ async function startServer(): Promise<void> {
       return;
     }
     res.json(updated);
+  });
+
+  // --- Browser Extension ZIP Download ---
+  app.get('/api/extension/download', (_req, res) => {
+    try {
+      const zipBuffer = buildExtensionZipBuffer(__dirname);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="dropkeep-extension.zip"');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(zipBuffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Не удалось собрать архив расширения',
+      });
+    }
   });
 
   // --- Import / Export ---

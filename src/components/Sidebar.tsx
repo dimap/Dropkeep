@@ -31,6 +31,7 @@ import {
 import type { Collection, NavScope, SmartFilter, SmartStats, TagCount } from '../types';
 import { CollectionIconView } from '../utils/icons';
 import { DropkeepLogo } from './DropkeepLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
   collections: Collection[];
@@ -348,6 +349,7 @@ export const Sidebar = memo(function Sidebar({
         </button>
 
         <div className="flex items-center gap-0.5">
+          <PWAInstallButton variant="icon" />
           <button
             type="button"
             onClick={onToggleTheme}

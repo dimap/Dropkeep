@@ -4,11 +4,14 @@ import type {
   AiSuggestResult,
   AiSummaryData,
   AiTagSuggestion,
+  ApiTokenCreateResult,
+  ApiTokenRecord,
   AuthStatus,
   Bookmark,
   BookmarkType,
   CardColor,
   Collection,
+  CorsSettings,
   Highlight,
   HighlightColor,
   LinkCheckData,
@@ -72,6 +75,22 @@ export const api = {
     apiFetch<{ authEnabled: boolean; source: 'db' | 'none'; token?: string }>('/api/auth/password', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  listApiTokens: () => apiFetch<{ tokens: ApiTokenRecord[] }>('/api/auth/tokens'),
+  createApiToken: (name: string) =>
+    apiFetch<ApiTokenCreateResult>('/api/auth/tokens', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  deleteApiToken: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/auth/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  getCorsSettings: () => apiFetch<CorsSettings>('/api/auth/cors'),
+  saveCorsSettings: (origins: string[]) =>
+    apiFetch<CorsSettings>('/api/auth/cors', {
+      method: 'POST',
+      body: JSON.stringify({ origins }),
     }),
 
   // Workspace
@@ -371,5 +390,26 @@ export const api = {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  },
+
+  downloadBrowserExtension: async () => {
+    const headers = new Headers({ 'X-Requested-With': 'dropkeep' });
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const res = await fetch('/api/extension/download', {
+      headers,
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error('Не удалось скачать архив расширения');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'dropkeep-extension.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };

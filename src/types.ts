@@ -214,3 +214,21 @@ export interface AiSmartSearchResult {
   model: string;
   scannedCount: number;
 }
+
+export interface ApiTokenRecord {
+  id: string;
+  name: string;
+  token_prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface ApiTokenCreateResult {
+  token: ApiTokenRecord;
+  rawToken: string;
+}
+
+export interface CorsSettings {
+  origins: string[];
+  envOrigins: string[];
+}

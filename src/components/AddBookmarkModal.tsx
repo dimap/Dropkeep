@@ -25,6 +25,7 @@ export interface BookmarkDraft {
   url: string;
   title?: string;
   excerpt?: string;
+  note?: string;
 }
 
 interface AddBookmarkModalProps {
@@ -86,11 +87,13 @@ export function AddBookmarkModal({
   onCreated,
   onBatchDone,
 }: AddBookmarkModalProps) {
-  const [mode, setMode] = useState<AddModalMode>(initialDraft?.url ? 'single' : initialMode);
+  const [mode, setMode] = useState<AddModalMode>(
+    initialDraft?.url ? 'single' : initialDraft?.note ? 'note' : initialMode
+  );
   const [url, setUrl] = useState(initialDraft?.url || '');
   const [title, setTitle] = useState(initialDraft?.title || '');
   const [excerpt, setExcerpt] = useState(initialDraft?.excerpt || '');
-  const [noteBody, setNoteBody] = useState('');
+  const [noteBody, setNoteBody] = useState(initialDraft?.note || '');
   const [cardColor, setCardColor] = useState<CardColor>('');
   const [todoItems, setTodoItems] = useState<TodoItem[]>([]);
   const [cover, setCover] = useState('');

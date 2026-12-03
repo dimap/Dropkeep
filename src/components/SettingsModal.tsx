@@ -11,16 +11,21 @@ import {
   Download,
   ExternalLink,
   FileDown,
+  Globe,
   GripVertical,
+  KeyRound,
   LayoutGrid,
   LayoutList,
   Loader2,
   Lock,
   LogOut,
   Pencil,
+  Plus,
+  Puzzle,
   Rows3,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   Trash2,
@@ -31,6 +36,7 @@ import {
 import { api, setAuthToken } from '../api';
 import type {
   AiStatus,
+  ApiTokenRecord,
   AppPreferences,
   AppTheme,
   AuthStatus,
@@ -41,6 +47,7 @@ import type {
   ViewMode,
 } from '../types';
 import { formatBytes } from '../utils/icons';
+import { PWAInstallButton } from './PWAInstallButton';
 
 function getDefaultAppBaseUrl(): string {
   if (typeof window === 'undefined') return 'http://localhost:3000';
@@ -233,6 +240,8 @@ export function SettingsModal({
   const [bookmarkletBaseUrl, setBookmarkletBaseUrl] = useState<string>(() => getDefaultAppBaseUrl());
   const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
   const [bookmarkletClickHint, setBookmarkletClickHint] = useState(false);
+  const [downloadingExt, setDownloadingExt] = useState(false);
+  const [extDownloadError, setExtDownloadError] = useState('');
   const bookmarkletLinkRef = useRef<HTMLAnchorElement | null>(null);
 
   const normalizedBookmarkletBase = useMemo(
@@ -282,6 +291,24 @@ export function SettingsModal({
   const [secError, setSecError] = useState('');
   const [secLoading, setSecLoading] = useState(false);
 
+  // API tokens & CORS state (Security tab)
+  const [apiTokens, setApiTokens] = useState<ApiTokenRecord[]>([]);
+  const [tokensLoading, setTokensLoading] = useState(false);
+  const [newTokenName, setNewTokenName] = useState('');
+  const [creatingToken, setCreatingToken] = useState(false);
+  const [createdRawToken, setCreatedRawToken] = useState<{ name: string; rawToken: string } | null>(null);
+  const [copiedRawToken, setCopiedRawToken] = useState(false);
+  const [copiedServerUrl, setCopiedServerUrl] = useState(false);
+  const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null);
+  const [tokenError, setTokenError] = useState('');
+
+  const [corsOriginsText, setCorsOriginsText] = useState('');
+  const [corsEnvOrigins, setCorsEnvOrigins] = useState<string[]>([]);
+  const [corsSaving, setCorsSaving] = useState(false);
+  const [corsMessage, setCorsMessage] = useState('');
+  const [corsError, setCorsError] = useState('');
+  const [showCorsAdvanced, setShowCorsAdvanced] = useState(false);
+
   useEffect(() => {
     api
       .getAiStatus()
@@ -290,6 +317,33 @@ export function SettingsModal({
         setAiStatus({ configured: false, endpointHost: '', model: '', hasApiKey: false });
       });
   }, []);
+
+  useEffect(() => {
+    if (tab !== 'security') return;
+    let active = true;
+    setTokensLoading(true);
+    setTokenError('');
+    Promise.all([api.listApiTokens(), api.getCorsSettings()])
+      .then(([tokensRes, corsRes]) => {
+        if (!active) return;
+        setApiTokens(tokensRes.tokens);
+        setCorsOriginsText(corsRes.origins.join('\n'));
+        setCorsEnvOrigins(corsRes.envOrigins);
+        if (corsRes.origins.length > 0 || corsRes.envOrigins.length > 0) {
+          setShowCorsAdvanced(true);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setTokenError(err instanceof Error ? err.message : 'Не удалось загрузить настройки доступа');
+      })
+      .finally(() => {
+        if (active) setTokensLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   const handleToggleCardButton = (id: CardButtonId) => {
     const exists = preferences.cardButtons.includes(id);
@@ -402,6 +456,76 @@ export function SettingsModal({
     } finally {
       setSecLoading(false);
     }
+  };
+
+  const handleCreateApiToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newTokenName.trim();
+    if (!trimmed) return;
+    setCreatingToken(true);
+    setTokenError('');
+    try {
+      const res = await api.createApiToken(trimmed);
+      setApiTokens((prev) => [res.token, ...prev]);
+      setCreatedRawToken({ name: res.token.name, rawToken: res.rawToken });
+      setCopiedRawToken(false);
+      setNewTokenName('');
+    } catch (err) {
+      setTokenError(err instanceof Error ? err.message : 'Не удалось создать API-токен');
+    } finally {
+      setCreatingToken(false);
+    }
+  };
+
+  const handleRevokeApiToken = async (id: string) => {
+    setRevokingTokenId(id);
+    setTokenError('');
+    try {
+      await api.deleteApiToken(id);
+      setApiTokens((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      setTokenError(err instanceof Error ? err.message : 'Не удалось отозвать токен');
+    } finally {
+      setRevokingTokenId(null);
+    }
+  };
+
+  const handleSaveCorsOrigins = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCorsSaving(true);
+    setCorsMessage('');
+    setCorsError('');
+    try {
+      const lines = corsOriginsText
+        .split(/[\n,]+/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const res = await api.saveCorsSettings(lines);
+      setCorsOriginsText(res.origins.join('\n'));
+      setCorsEnvOrigins(res.envOrigins);
+      setCorsMessage(
+        res.origins.length > 0
+          ? `Сохранено разрешённых источников: ${res.origins.length}`
+          : 'Дополнительный список веб-источников очищен.'
+      );
+    } catch (err) {
+      setCorsError(err instanceof Error ? err.message : 'Не удалось сохранить список источников');
+    } finally {
+      setCorsSaving(false);
+    }
+  };
+
+  const formatTokenDate = (iso: string | null) => {
+    if (!iso) return 'не использовался';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   };
 
   const tabs = [
@@ -1032,6 +1156,107 @@ export function SettingsModal({
 
           {tab === 'tools' && (
             <div className="space-y-5">
+              {/* Mobile App / PWA */}
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-[#0B72E7]" />
+                  <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                    Мобильное приложение (PWA)
+                  </h3>
+                </div>
+
+                <PWAInstallButton variant="panel" />
+
+                <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
+                  После установки на Android через Chrome Dropkeep появляется в системном меню{' '}
+                  <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">«Поделиться»</strong>{' '}
+                  — можно отправлять ссылки из Telegram, YouTube и браузера прямо в коллекцию. Для установки PWA
+                  сервер должен открываться по HTTPS (или локально).
+                </p>
+              </section>
+
+              <hr className="border-[#ECEEF2] dark:border-[#30333A]" />
+
+              {/* Browser Extension */}
+              <section className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Puzzle className="w-4 h-4 text-[#0B72E7]" />
+                  <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                    Расширение для браузера
+                  </h3>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                      Chrome, Edge, Brave, Яндекс, Vivaldi и Firefox
+                    </div>
+                    <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3]">
+                      Сохранение по клику, горячая клавиша{' '}
+                      <kbd className="px-1 py-0.5 rounded bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] text-[11px] font-mono">
+                        Alt+Shift+D
+                      </kbd>
+                      , контекстное меню и ИИ-подбор.
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={downloadingExt}
+                    onClick={async () => {
+                      setDownloadingExt(true);
+                      setExtDownloadError('');
+                      try {
+                        await api.downloadBrowserExtension();
+                      } catch (err) {
+                        setExtDownloadError(
+                          err instanceof Error ? err.message : 'Не удалось скачать расширение'
+                        );
+                      } finally {
+                        setDownloadingExt(false);
+                      }
+                    }}
+                    className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-55 text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    {downloadingExt ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>Скачать архив (.zip)</span>
+                  </button>
+                </div>
+
+                {extDownloadError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-[12px] text-red-700 dark:text-red-300">
+                    {extDownloadError}
+                  </div>
+                )}
+
+                <ol className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] space-y-1 pl-4 list-decimal leading-relaxed">
+                  <li>Распакуйте скачанный архив <code className="font-mono">dropkeep-extension.zip</code>.</li>
+                  <li>
+                    Откройте <code className="font-mono">chrome://extensions</code>, включите{' '}
+                    <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">Режим разработчика</strong>{' '}
+                    и нажмите{' '}
+                    <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">Загрузить распакованное</strong>.
+                  </li>
+                  <li>
+                    Укажите адрес сервера и API-токен — создать его можно во вкладке{' '}
+                    <button
+                      type="button"
+                      onClick={() => setTab('security')}
+                      className="text-[#0B72E7] dark:text-[#58A6FF] font-medium hover:underline"
+                    >
+                      Доступ → API-токены
+                    </button>
+                    .
+                  </li>
+                </ol>
+              </section>
+
+              <hr className="border-[#ECEEF2] dark:border-[#30333A]" />
+
               {/* Bookmarklet */}
               <section className="space-y-3">
                 <div className="flex items-center gap-2">
@@ -1364,6 +1589,236 @@ export function SettingsModal({
                   </div>
                 </form>
               )}
+
+              <hr className="border-[#ECEEF2] dark:border-[#30333A]" />
+
+              {/* Persistent API Tokens */}
+              <section className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-[#0B72E7] shrink-0" />
+                      <span>API-токены для расширений и приложений</span>
+                    </h3>
+                    <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] mt-1 leading-relaxed">
+                      Постоянные ключи доступа для расширения браузера, Android-приложения или скриптов.
+                      Не сбрасываются при закрытии браузера и работают отдельно от мастер-пароля.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] text-[12px]">
+                  <div className="min-w-0 truncate text-[#5F6672] dark:text-[#A1A7B3]">
+                    Адрес сервера:{' '}
+                    <code className="font-mono text-[#181A1F] dark:text-[#F1F3F5]">
+                      {getDefaultAppBaseUrl()}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(getDefaultAppBaseUrl()).catch(() => {});
+                      setCopiedServerUrl(true);
+                      setTimeout(() => setCopiedServerUrl(false), 1500);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0"
+                  >
+                    {copiedServerUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedServerUrl ? 'Скопировано' : 'Копировать'}</span>
+                  </button>
+                </div>
+
+                {createdRawToken && (
+                  <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-900 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="text-[12.5px] font-semibold text-emerald-800 dark:text-emerald-200">
+                        Токен «{createdRawToken.name}» создан — скопируйте его сейчас
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCreatedRawToken(null)}
+                        className="p-0.5 rounded text-emerald-700/70 dark:text-emerald-300/70 hover:text-emerald-900 dark:hover:text-emerald-100"
+                        title="Скрыть"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className="text-[11.5px] text-emerald-700 dark:text-emerald-300/90 leading-relaxed">
+                      Для безопасности полный ключ показывается только один раз — на сервере хранится лишь его хэш.
+                      Передавайте его в заголовке <code className="font-mono">Authorization: Bearer &lt;токен&gt;</code>.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={createdRawToken.rawToken}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="flex-1 min-w-0 h-8 px-2.5 rounded-md font-mono text-[12px] bg-white dark:bg-[#1B1D22] border border-emerald-300 dark:border-emerald-800 text-[#181A1F] dark:text-[#F1F3F5]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(createdRawToken.rawToken).catch(() => {});
+                          setCopiedRawToken(true);
+                          setTimeout(() => setCopiedRawToken(false), 1800);
+                        }}
+                        className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedRawToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedRawToken ? 'Скопировано' : 'Копировать'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {tokenError && (
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-[12.5px] text-red-700 dark:text-red-300">
+                    {tokenError}
+                  </div>
+                )}
+
+                <form onSubmit={handleCreateApiToken} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newTokenName}
+                    onChange={(e) => setNewTokenName(e.target.value)}
+                    maxLength={80}
+                    placeholder="Название, напр. Chrome-расширение или Android"
+                    className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingToken || !newTokenName.trim()}
+                    className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-50 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    {creatingToken ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    <span>Создать токен</span>
+                  </button>
+                </form>
+
+                {tokensLoading ? (
+                  <div className="py-3 text-[12px] text-[#8B929E] flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Загрузка токенов...</span>
+                  </div>
+                ) : apiTokens.length === 0 ? (
+                  <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-dashed border-[#DCE0E8] dark:border-[#383C45] text-[12px] text-[#6B7280] dark:text-[#9CA3AF]">
+                    Активных API-токенов пока нет. Создайте отдельный токен для каждого устройства или расширения — его можно отозвать в любой момент.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#ECEEF2] dark:divide-[#30333A] rounded-lg border border-[#E6E8EC] dark:border-[#34373E] overflow-hidden">
+                    {apiTokens.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2.5 bg-white dark:bg-[#25282E]"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5] truncate">
+                              {item.name}
+                            </span>
+                            <code className="px-1.5 py-0.5 rounded bg-[#F1F3F6] dark:bg-[#31343C] text-[11px] font-mono text-[#5F6672] dark:text-[#B4BAC6]">
+                              {item.token_prefix}…
+                            </code>
+                          </div>
+                          <div className="text-[11.5px] text-[#7A8290] dark:text-[#8E96A4]">
+                            Создан: {formatTokenDate(item.created_at)} · Активность: {formatTokenDate(item.last_used_at)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeApiToken(item.id)}
+                          disabled={revokingTokenId === item.id}
+                          className="h-7 px-2.5 rounded-md border border-red-200 dark:border-red-900/80 text-red-600 dark:text-red-400 hover:bg-red-500/10 text-[12px] font-medium inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                        >
+                          {revokingTokenId === item.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3 h-3" />
+                          )}
+                          <span>Отозвать</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <hr className="border-[#ECEEF2] dark:border-[#30333A]" />
+
+              {/* External Clients / CORS */}
+              <section className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCorsAdvanced((v) => !v)}
+                  className="w-full flex items-center justify-between text-left group"
+                >
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                    <Globe className="w-4 h-4 text-[#0B72E7] shrink-0" />
+                    <span>Доступ внешних веб-клиентов (CORS)</span>
+                  </div>
+                  {showCorsAdvanced ? (
+                    <ChevronDown className="w-4 h-4 text-[#7A8290]" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 text-[#7A8290]" />
+                  )}
+                </button>
+                <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
+                  Расширения браузера (<code className="font-mono">chrome-extension://</code>,{' '}
+                  <code className="font-mono">moz-extension://</code>) и Android-приложения работают с API-токенами сразу.
+                  Дополнительные адреса нужны только если вы подключаете сторонний веб-сайт.
+                </p>
+
+                {showCorsAdvanced && (
+                  <form onSubmit={handleSaveCorsOrigins} className="space-y-2.5 pt-1">
+                    {corsEnvOrigins.length > 0 && (
+                      <div className="p-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
+                        Из переменной <code className="font-mono">CORS_ALLOWED_ORIGINS</code>:{' '}
+                        <span className="font-mono text-[#181A1F] dark:text-[#F1F3F5]">
+                          {corsEnvOrigins.join(', ')}
+                        </span>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
+                        Разрешённые веб-источники (по одному на строку, без «*» и путей)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={corsOriginsText}
+                        onChange={(e) => setCorsOriginsText(e.target.value)}
+                        placeholder={'https://my-app.example.com\nhttp://localhost:5173'}
+                        className="w-full px-3 py-2 rounded-lg font-mono text-[12px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none resize-y"
+                      />
+                    </div>
+
+                    {corsMessage && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-[12px] text-emerald-700 dark:text-emerald-300">
+                        {corsMessage}
+                      </div>
+                    )}
+                    {corsError && (
+                      <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-[12px] text-red-700 dark:text-red-300">
+                        {corsError}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={corsSaving}
+                      className="h-8 px-3.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {corsSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Сохранить источники</span>
+                    </button>
+                  </form>
+                )}
+              </section>
             </div>
           )}
         </div>

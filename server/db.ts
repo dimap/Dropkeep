@@ -10,6 +10,7 @@ import {
   removeSnapshotFile,
 } from './snapshot.ts';
 import type {
+  ApiTokenRecord,
   BookmarkRecord,
   BookmarkType,
   CardColor,
@@ -85,11 +86,21 @@ db.exec(`
     value TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS api_tokens (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+  );
+
   CREATE INDEX IF NOT EXISTS idx_bookmarks_collection ON bookmarks(collection_id);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_trashed ON bookmarks(is_trashed);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_url ON bookmarks(url);
   CREATE INDEX IF NOT EXISTS idx_tags_tag ON bookmark_tags(tag);
   CREATE INDEX IF NOT EXISTS idx_highlights_bookmark ON highlights(bookmark_id);
+  CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
 `);
 
 // Safe online schema migration for offline PDF snapshots
@@ -203,6 +214,62 @@ export function setSetting(key: string, value: string): void {
 
 export function deleteSetting(key: string): void {
   db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+}
+
+// --- Persistent API Tokens (stored strictly as SHA-256 hashes) ---
+
+export function listApiTokens(): ApiTokenRecord[] {
+  return db
+    .prepare(
+      'SELECT id, name, token_prefix, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC'
+    )
+    .all() as ApiTokenRecord[];
+}
+
+export function createApiTokenRecord(input: {
+  name: string;
+  tokenPrefix: string;
+  tokenHash: string;
+}): ApiTokenRecord {
+  const count = (db.prepare('SELECT COUNT(*) as c FROM api_tokens').get() as { c: number }).c;
+  if (count >= 25) {
+    throw new Error('Достигнут лимит активных API-токенов (максимум 25). Удалите неиспользуемые.');
+  }
+  const cleanName = input.name.trim().slice(0, 80) || 'API-клиент';
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  db.prepare(
+    'INSERT INTO api_tokens (id, name, token_prefix, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, NULL)'
+  ).run(id, cleanName, input.tokenPrefix, input.tokenHash, createdAt);
+  return {
+    id,
+    name: cleanName,
+    token_prefix: input.tokenPrefix,
+    created_at: createdAt,
+    last_used_at: null,
+  };
+}
+
+export function findApiTokenByHash(
+  tokenHash: string
+): (ApiTokenRecord & { token_hash: string }) | null {
+  const row = db
+    .prepare(
+      'SELECT id, name, token_prefix, token_hash, created_at, last_used_at FROM api_tokens WHERE token_hash = ?'
+    )
+    .get(tokenHash) as (ApiTokenRecord & { token_hash: string }) | undefined;
+  return row ?? null;
+}
+
+export function touchApiTokenLastUsed(id: string): void {
+  db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(
+    new Date().toISOString(),
+    id
+  );
+}
+
+export function deleteApiToken(id: string): boolean {
+  return db.prepare('DELETE FROM api_tokens WHERE id = ?').run(id).changes > 0;
 }
 
 function seedInitialDataIfEmpty(): void {

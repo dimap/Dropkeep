@@ -6,6 +6,7 @@ import { AuthGate } from './components/AuthGate';
 import { BookmarkViews, type BulkRefreshProgress } from './components/BookmarkViews';
 import { CollectionModal } from './components/CollectionModal';
 import { InspectorPanel } from './components/InspectorPanel';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PdfViewerModal } from './components/PdfViewerModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
@@ -185,20 +186,71 @@ function persistNavState(nav: SavedNavState): void {
   }
 }
 
+function extractHttpUrlFromText(input: string): string | null {
+  const match = input.match(/https?:\/\/[^\s<>"')]+/i);
+  if (!match) return null;
+  const candidate = match[0].replace(/[.,!?;:]+$/, '');
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function readBookmarkletDraftFromUrl(): BookmarkDraft | null {
   if (typeof window === 'undefined') return null;
   try {
     const params = new URLSearchParams(window.location.search);
+    const isAddTrigger = params.get('add') === '1';
     const rawUrl = (params.get('url') || '').trim();
-    if (!rawUrl) return null;
-    if (params.get('add') !== '1' && !params.has('url')) return null;
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    return {
-      url: parsed.toString(),
-      title: (params.get('title') || '').trim().slice(0, 300),
-      excerpt: (params.get('excerpt') || '').trim().slice(0, 1000),
-    };
+    const rawTitle = (params.get('title') || '').trim().slice(0, 300);
+    const rawExcerpt = (params.get('excerpt') || '').trim().slice(0, 1000);
+    const rawText = (params.get('text') || '').trim().slice(0, 2000);
+
+    if (!isAddTrigger && !rawUrl && !rawText && !rawTitle) return null;
+
+    // Direct URL param or URL embedded inside Android Web Share `text`
+    let resolvedUrl = '';
+    if (rawUrl) {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        resolvedUrl = parsed.toString();
+      }
+    }
+    if (!resolvedUrl && rawText) {
+      resolvedUrl = extractHttpUrlFromText(rawText) || '';
+    }
+
+    if (resolvedUrl) {
+      let excerpt = rawExcerpt;
+      if (!excerpt && rawText) {
+        const cleaned = rawText.replace(resolvedUrl, '').trim().slice(0, 1000);
+        if (cleaned && cleaned !== rawTitle) excerpt = cleaned;
+      }
+      return {
+        url: resolvedUrl,
+        title: rawTitle,
+        excerpt,
+      };
+    }
+
+    // Shared plain text without a URL -> open as Note
+    if (rawText || rawTitle) {
+      return {
+        url: '',
+        title: rawTitle,
+        note: rawText || rawTitle,
+      };
+    }
+
+    // PWA home-screen shortcut (/?add=1) -> open empty Add modal
+    if (isAddTrigger) {
+      return { url: '' };
+    }
+
+    return null;
   } catch {
     return null;
   }
@@ -1494,6 +1546,8 @@ export default function App() {
           {toast}
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }
