@@ -70,10 +70,11 @@ import {
   parseNetscapeHtml,
 } from './server/importExport.ts';
 import { checkBookmarkAvailability } from './server/linkChecker.ts';
-import { scrapeUrlMetadata } from './server/scraper.ts';
+import { formatScrapeError, scrapeUrlMetadata } from './server/scraper.ts';
 import { isYouTubeUrl, scrapeYouTubeMetadata } from './server/youtube.ts';
 import {
   captureCoverScreenshot,
+  captureCoverScreenshotWithReason,
   getCoverScreenshotPath,
   isBrowserConfigured,
   removeCoverScreenshotByUrl,
@@ -506,18 +507,30 @@ async function startServer(): Promise<void> {
     try {
       const meta = await scrapeUrlMetadata(existing.url);
       let nextCover = meta.cover;
+      let screenshotError = '';
 
       // If page has no og:image cover and Chromium/Gotenberg is configured, capture a lightweight 800x500 WebP screenshot
       if (!nextCover && isBrowserConfigured()) {
-        const screenshotCover = await captureCoverScreenshot(meta.url || existing.url);
-        if (screenshotCover) {
-          nextCover = screenshotCover;
+        const shot = await captureCoverScreenshotWithReason(meta.url || existing.url);
+        if (shot.cover) {
+          nextCover = shot.cover;
+        } else if (shot.error) {
+          screenshotError = shot.error;
         }
+      }
+
+      // If HTML scraping failed and we didn't get a cover screenshot either, surface the exact cause instead of succeeding silently
+      if (meta.warning && !nextCover && !meta.excerpt && !meta.reader_content) {
+        const details = screenshotError
+          ? `${meta.warning}. Скриншот: ${screenshotError}`
+          : meta.warning;
+        res.status(400).json({ error: details });
+        return;
       }
 
       const previousCover = existing.cover;
       const updated = updateBookmark(existing.id, {
-        title: meta.title || existing.title,
+        title: !meta.warning && meta.title ? meta.title : existing.title,
         excerpt: meta.excerpt || existing.excerpt,
         cover: nextCover || existing.cover,
         favicon: meta.favicon || existing.favicon,
@@ -531,7 +544,7 @@ async function startServer(): Promise<void> {
 
       res.json(updated);
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Не удалось обновить метаданные' });
+      res.status(400).json({ error: formatScrapeError(err) });
     }
   });
 
@@ -549,25 +562,44 @@ async function startServer(): Promise<void> {
       let nextCover = '';
       let targetUrl = existing.url;
       let scrapedFavicon = '';
+      let scrapeReason = '';
 
       try {
         const meta = await scrapeUrlMetadata(existing.url);
         targetUrl = meta.url || existing.url;
         nextCover = meta.cover || '';
         scrapedFavicon = meta.favicon || '';
-      } catch {
-        // Page might block simple HTML scraping; fall back to browser screenshot if available
+        if (!nextCover) {
+          scrapeReason = meta.warning || 'на странице не найдена мета-картинка (og:image)';
+        }
+      } catch (err) {
+        scrapeReason = formatScrapeError(err);
       }
 
-      if (!nextCover && isBrowserConfigured()) {
-        const screenshotCover = await captureCoverScreenshot(targetUrl);
-        if (screenshotCover) {
-          nextCover = screenshotCover;
+      let screenshotReason = '';
+      if (!nextCover) {
+        if (isBrowserConfigured()) {
+          const shot = await captureCoverScreenshotWithReason(targetUrl);
+          if (shot.cover) {
+            nextCover = shot.cover;
+          } else {
+            screenshotReason = shot.error || 'не удалось снять скриншот в Gotenberg';
+          }
+        } else {
+          screenshotReason = 'Gotenberg для скриншотов не подключён (GOTENBERG_URL не задан)';
         }
       }
 
       if (!nextCover) {
-        res.status(400).json({ error: 'Не удалось получить превью со страницы' });
+        const parts = [
+          scrapeReason ? `Метаданные: ${scrapeReason}` : '',
+          screenshotReason ? `Скриншот: ${screenshotReason}` : '',
+        ].filter(Boolean);
+        res.status(400).json({
+          error: parts.length
+            ? `Не удалось получить превью. ${parts.join('. ')}.`
+            : 'Не удалось получить превью со страницы',
+        });
         return;
       }
 
@@ -583,7 +615,7 @@ async function startServer(): Promise<void> {
 
       res.json(updated);
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Не удалось обновить превью' });
+      res.status(400).json({ error: formatScrapeError(err) });
     }
   });
 
@@ -764,14 +796,16 @@ async function startServer(): Promise<void> {
     try {
       const metadata = await scrapeUrlMetadata(rawUrl);
       if (!metadata.cover && isBrowserConfigured()) {
-        const screenshotCover = await captureCoverScreenshot(metadata.url);
-        if (screenshotCover) {
-          metadata.cover = screenshotCover;
+        const shot = await captureCoverScreenshotWithReason(metadata.url);
+        if (shot.cover) {
+          metadata.cover = shot.cover;
+        } else if (metadata.warning && shot.error) {
+          metadata.warning = `${metadata.warning}. Скриншот: ${shot.error}`;
         }
       }
       res.json(metadata);
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Не удалось загрузить страницу' });
+      res.status(400).json({ error: formatScrapeError(err) });
     }
   });
 
@@ -784,30 +818,49 @@ async function startServer(): Promise<void> {
     try {
       let nextCover = '';
       let targetUrl = rawUrl;
+      let scrapeReason = '';
 
       try {
         const metadata = await scrapeUrlMetadata(rawUrl);
         targetUrl = metadata.url || rawUrl;
         nextCover = metadata.cover || '';
-      } catch {
-        // Fall back to screenshot if browser engine is configured
+        if (!nextCover) {
+          scrapeReason = metadata.warning || 'на странице не найдена мета-картинка (og:image)';
+        }
+      } catch (err) {
+        scrapeReason = formatScrapeError(err);
       }
 
-      if (!nextCover && isBrowserConfigured()) {
-        const screenshotCover = await captureCoverScreenshot(targetUrl);
-        if (screenshotCover) {
-          nextCover = screenshotCover;
+      let screenshotReason = '';
+      if (!nextCover) {
+        if (isBrowserConfigured()) {
+          const shot = await captureCoverScreenshotWithReason(targetUrl);
+          if (shot.cover) {
+            nextCover = shot.cover;
+          } else {
+            screenshotReason = shot.error || 'не удалось снять скриншот в Gotenberg';
+          }
+        } else {
+          screenshotReason = 'Gotenberg для скриншотов не подключён (GOTENBERG_URL не задан)';
         }
       }
 
       if (!nextCover) {
-        res.status(400).json({ error: 'Не удалось получить превью со страницы' });
+        const parts = [
+          scrapeReason ? `Метаданные: ${scrapeReason}` : '',
+          screenshotReason ? `Скриншот: ${screenshotReason}` : '',
+        ].filter(Boolean);
+        res.status(400).json({
+          error: parts.length
+            ? `Не удалось получить превью. ${parts.join('. ')}.`
+            : 'Не удалось получить превью со страницы',
+        });
         return;
       }
 
       res.json({ cover: nextCover });
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Не удалось загрузить превью' });
+      res.status(400).json({ error: formatScrapeError(err) });
     }
   });
 

@@ -172,6 +172,7 @@ export interface ScrapedMetadata {
   domain: string;
   type: BookmarkType;
   reader_content: string;
+  warning?: string;
 }
 
 export interface AuthStatus {

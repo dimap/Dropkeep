@@ -136,6 +136,9 @@ export function AddBookmarkModal({
           setFavicon((curr) => curr || meta.favicon);
           setType(meta.type);
           setReaderContent((curr) => curr || meta.reader_content);
+          if (meta.warning) {
+            setError(meta.warning);
+          }
         })
         .catch(() => {
           // Keep prefilled URL/title/excerpt even if target site blocks scraping
@@ -214,6 +217,9 @@ export function AddBookmarkModal({
       setReaderContent((curr) =>
         meta.reader_content && meta.reader_content.length > curr.length ? meta.reader_content : curr
       );
+      if (meta.warning) {
+        setError(meta.warning);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось получить метаданные страницы');
     } finally {

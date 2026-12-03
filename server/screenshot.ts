@@ -90,17 +90,34 @@ export function saveUploadedCoverImage(dataUrl: string): string {
 
 /**
  * Captures a compact, lightweight 800x500 WebP viewport screenshot via Gotenberg Chromium
- * when a webpage has no og:image cover. Strictly enforces SSRF validation first.
+ * when a webpage has no og:image cover. Strictly enforces SSRF validation first and returns
+ * a clear Russian error reason on failure.
  */
-export async function captureCoverScreenshot(rawUrl: string): Promise<string> {
+export async function captureCoverScreenshotWithReason(
+  rawUrl: string
+): Promise<{ cover: string; error?: string }> {
   const gotenbergBase = process.env.GOTENBERG_URL?.trim();
-  if (!gotenbergBase) return '';
+  if (!gotenbergBase) {
+    return { cover: '', error: 'Gotenberg не подключён (не задана переменная GOTENBERG_URL)' };
+  }
+
+  let safeTarget: URL;
+  try {
+    safeTarget = await assertSafeFetchUrl(rawUrl);
+  } catch (err) {
+    return {
+      cover: '',
+      error:
+        err instanceof Error && err.message
+          ? err.message
+          : 'Адрес заблокирован проверкой безопасности',
+    };
+  }
 
   try {
-    const safeTarget = await assertSafeFetchUrl(rawUrl);
     const endpoint = new URL('/forms/chromium/screenshot/url', gotenbergBase);
     if (endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') {
-      return '';
+      return { cover: '', error: 'Некорректный адрес GOTENBERG_URL' };
     }
 
     const form = new FormData();
@@ -111,38 +128,80 @@ export async function captureCoverScreenshot(rawUrl: string): Promise<string> {
     form.append('format', 'webp');
     form.append('quality', '72');
     form.append('optimizeForSpeed', 'true');
-    form.append('waitDelay', '1s');
+    form.append('waitDelay', '1.5s');
+    form.append(
+      'userAgent',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
+    );
+    form.append(
+      'extraHttpHeaders',
+      JSON.stringify({ 'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7' })
+    );
 
     const response = await fetch(endpoint.toString(), {
       method: 'POST',
       body: form,
-      signal: AbortSignal.timeout(18_000),
+      signal: AbortSignal.timeout(20_000),
     });
 
-    if (!response.ok) return '';
+    if (!response.ok) {
+      let detail = '';
+      try {
+        detail = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 140);
+      } catch {
+        // ignore body read errors
+      }
+      return {
+        cover: '',
+        error: detail
+          ? `Gotenberg не смог снять скриншот (HTTP ${response.status}: ${detail})`
+          : `Gotenberg не смог снять скриншот (HTTP ${response.status})`,
+      };
+    }
 
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_SCREENSHOT_BYTES) {
-      return '';
+    if (buffer.byteLength === 0) {
+      return { cover: '', error: 'Gotenberg вернул пустой файл скриншота' };
+    }
+    if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {
+      return { cover: '', error: 'Размер скриншота превысил лимит (1.2 МБ)' };
     }
 
     const ext = detectImageExtension(buffer);
-    if (!ext) return '';
+    if (!ext) {
+      return { cover: '', error: 'Gotenberg вернул неподдерживаемый формат изображения' };
+    }
 
     const filename = `${crypto.randomUUID()}.${ext}`;
     const targetPath = path.resolve(COVERS_DIR, filename);
     if (!targetPath.startsWith(COVERS_DIR + path.sep)) {
-      return '';
+      return { cover: '', error: 'Недопустимый путь сохранения скриншота' };
     }
 
     const tempPath = `${targetPath}.tmp`;
     fs.writeFileSync(tempPath, buffer);
     fs.renameSync(tempPath, targetPath);
 
-    return `/api/covers/${filename}`;
-  } catch {
-    return '';
+    return { cover: `/api/covers/${filename}` };
+  } catch (err) {
+    const e = err as { name?: string; message?: string; cause?: { code?: string } };
+    const code = e?.cause?.code || '';
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+      return { cover: '', error: 'Таймаут скриншота в Gotenberg (сайт не открылся за 20 с)' };
+    }
+    if (code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+      return { cover: '', error: 'Сервис Gotenberg недоступен по адресу GOTENBERG_URL' };
+    }
+    return {
+      cover: '',
+      error: e?.message ? `Ошибка Gotenberg: ${e.message.slice(0, 140)}` : 'Ошибка создания скриншота в Gotenberg',
+    };
   }
+}
+
+export async function captureCoverScreenshot(rawUrl: string): Promise<string> {
+  const result = await captureCoverScreenshotWithReason(rawUrl);
+  return result.cover;
 }
 
 export function getCoverScreenshotPath(

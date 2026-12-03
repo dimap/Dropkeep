@@ -1,10 +1,48 @@
+import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import zlib from 'node:zlib';
 import * as cheerio from 'cheerio';
 import { assertSafeFetchUrl, extractDomain, sanitizeMediaUrl } from './security.ts';
 import type { ArticleBlock, BookmarkType, ScrapedArticle, ScrapedMetadata } from './types.ts';
 import { isYouTubeUrl, scrapeYouTubeArticleForPdf, scrapeYouTubeMetadata } from './youtube.ts';
 
+// Prefer IPv4 over IPv6 globally so Docker containers without IPv6 routing don't stall on Cloudflare/dual-stack domains
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  // ignore on environments where setDefaultResultOrder is unavailable
+}
+
 const MAX_BYTES = 1_500_000; // 1.5 MB limit
-const MAX_REDIRECTS = 3;
+const MAX_REDIRECTS = 5;
+const FETCH_TIMEOUT_MS = 10_500;
+
+export const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+
+const BROWSER_HEADERS: Record<string, string> = {
+  'User-Agent': BROWSER_USER_AGENT,
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+  'Cache-Control': 'no-cache',
+  'Upgrade-Insecure-Requests': '1',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+  'Sec-Fetch-User': '?1',
+};
+
+const BOT_CHALLENGE_TITLE_RE =
+  /^(just a moment|attention required|checking your browser|access denied|ddos-guard|one more step|verify you are human|security check|один момент|проверка браузера)/i;
+
+interface FetchedPage {
+  status: number;
+  contentType: string;
+  headers: Record<string, string>;
+  finalUrl: URL;
+  body: string;
+}
 
 function detectTypeFromUrl(url: URL, contentType: string): BookmarkType {
   const ct = contentType.toLowerCase();
@@ -43,35 +81,76 @@ function resolveRelativeUrl(candidate: string | undefined, base: URL): string {
   }
 }
 
-async function safeFetchWithRedirects(rawUrl: string): Promise<{ response: Response; finalUrl: URL }> {
-  let currentUrl = await assertSafeFetchUrl(rawUrl);
+export function formatScrapeError(err: unknown): string {
+  const e = err as { name?: string; message?: string; code?: string; cause?: { code?: string; message?: string } };
+  const code = e?.cause?.code || e?.code || '';
+  const msg = e?.message || '';
 
-  for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    const response = await fetch(currentUrl.toString(), {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(7500),
-      headers: {
-        'User-Agent': 'DropkeepBookmarkBot/1.0 (+self-hosted)',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
-      },
-    });
-
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location');
-      if (!location) {
-        return { response, finalUrl: currentUrl };
-      }
-      const nextUrl = new URL(location, currentUrl);
-      currentUrl = await assertSafeFetchUrl(nextUrl.toString());
-      continue;
-    }
-
-    return { response, finalUrl: currentUrl };
+  if (msg.includes('приватный') || msg.includes('локальным') || msg.includes('приватным')) {
+    return 'Домен указывает на приватный/локальный или FakeIP-адрес (проверьте DNS/VPN на сервере)';
   }
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError' || msg.includes('aborted') || code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'UND_ERR_HEADERS_TIMEOUT') {
+    return 'Таймаут соединения (сайт не ответил за 10 с — возможна блокировка на сети сервера)';
+  }
+  if (code === 'ECONNRESET' || msg.includes('ECONNRESET')) {
+    return 'Соединение сброшено удалённым сервером (ECONNRESET — возможна блокировка DPI/ТСПУ)';
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || msg.includes('ENOTFOUND')) {
+    return 'Домен не найден (ошибка DNS на сервере)';
+  }
+  if (code === 'ECONNREFUSED') {
+    return 'Соединение отклонено удалённым сервером';
+  }
+  if (code === 'ENETUNREACH' || code === 'EHOSTUNREACH') {
+    return 'Сеть или хост недоступны с сервера';
+  }
+  if (code.startsWith('ERR_TLS') || code.includes('CERT') || msg.includes('TLS') || msg.includes('certificate')) {
+    return 'Ошибка TLS / SSL-сертификата сайта';
+  }
+  if (msg.includes('перенаправлен')) {
+    return msg;
+  }
+  return msg ? msg.slice(0, 180) : 'Не удалось подключиться к сайту с сервера';
+}
 
-  throw new Error('Превышено максимальное число перенаправлений');
+function classifyHttpError(status: number, headers: Record<string, string>, htmlSnippet = ''): string {
+  const server = (headers['server'] || '').toLowerCase();
+  const cfMitigated = (headers['cf-mitigated'] || '').toLowerCase();
+  const isCloudflare = server.includes('cloudflare') || Boolean(headers['cf-ray']) || cfMitigated === 'challenge';
+  const isChallengeBody =
+    /cf-browser-verification|challenges\.cloudflare\.com|ddos-guard|__cf_chl_/i.test(htmlSnippet);
+
+  if (status === 403 || status === 429 || (status === 503 && (isCloudflare || isChallengeBody))) {
+    if (isCloudflare || isChallengeBody) {
+      return `Сайт заблокировал запрос защитой от ботов (Cloudflare / WAF, HTTP ${status})`;
+    }
+    return `Сайт отклонил запрос с сервера (HTTP ${status} — защита от ботов/WAF)`;
+  }
+  if (status === 401) {
+    return 'Страница требует авторизации (HTTP 401)';
+  }
+  if (status === 404) {
+    return 'Страница не найдена (HTTP 404)';
+  }
+  if (status === 410) {
+    return 'Страница удалена (HTTP 410)';
+  }
+  if (status === 451) {
+    return 'Доступ ограничен по региону (HTTP 451)';
+  }
+  if (status >= 500) {
+    return `Сервер сайта вернул ошибку (HTTP ${status})`;
+  }
+  return `Сайт вернул HTTP ${status}`;
+}
+
+function isBotChallengePage(status: number, title: string, html: string, headers: Record<string, string>): boolean {
+  if (BOT_CHALLENGE_TITLE_RE.test(title.trim())) return true;
+  if ((headers['cf-mitigated'] || '').toLowerCase() === 'challenge') return true;
+  if (status >= 400 && /challenges\.cloudflare\.com|__cf_chl_|ddos-guard/i.test(html)) {
+    return true;
+  }
+  return false;
 }
 
 async function readTextLimited(response: Response): Promise<string> {
@@ -95,6 +174,168 @@ async function readTextLimited(response: Response): Promise<string> {
   }
 
   return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * Fallback single-hop HTTP(S) GET explicitly forcing IPv4 (family: 4),
+ * useful in Docker containers where dual-stack domains stall on unrouted IPv6.
+ */
+function requestIpv4SingleHop(
+  targetUrl: URL
+): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const isHttps = targetUrl.protocol === 'https:';
+    const mod = isHttps ? https : http;
+    const req = mod.request(
+      {
+        protocol: targetUrl.protocol,
+        hostname: targetUrl.hostname,
+        port: targetUrl.port || (isHttps ? 443 : 80),
+        path: `${targetUrl.pathname}${targetUrl.search}`,
+        method: 'GET',
+        family: 4,
+        servername: isHttps ? targetUrl.hostname : undefined,
+        headers: {
+          ...BROWSER_HEADERS,
+          'Accept-Encoding': 'gzip, deflate, br',
+        },
+        timeout: FETCH_TIMEOUT_MS,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        const headers: Record<string, string> = {};
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (typeof v === 'string') headers[k.toLowerCase()] = v;
+          else if (Array.isArray(v)) headers[k.toLowerCase()] = v.join(', ');
+        }
+
+        if (status >= 300 && status < 400) {
+          res.resume();
+          resolve({ status, headers, body: '' });
+          return;
+        }
+
+        const contentType = (headers['content-type'] || '').toLowerCase();
+        if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
+          res.resume();
+          resolve({ status, headers, body: '' });
+          return;
+        }
+
+        const encoding = (headers['content-encoding'] || '').toLowerCase();
+        let stream: NodeJS.ReadableStream = res;
+        if (encoding.includes('br')) {
+          stream = res.pipe(zlib.createBrotliDecompress());
+        } else if (encoding.includes('gzip')) {
+          stream = res.pipe(zlib.createGunzip());
+        } else if (encoding.includes('deflate')) {
+          stream = res.pipe(zlib.createInflate());
+        }
+
+        const chunks: Buffer[] = [];
+        let total = 0;
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve({ status, headers, body: Buffer.concat(chunks).toString('utf8') });
+        };
+
+        stream.on('data', (chunk: Buffer) => {
+          total += chunk.byteLength;
+          if (total > MAX_BYTES) {
+            chunks.push(chunk.subarray(0, Math.max(0, chunk.byteLength - (total - MAX_BYTES))));
+            res.destroy();
+            finish();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        stream.on('end', finish);
+        stream.on('error', () => finish());
+      }
+    );
+
+    req.on('timeout', () => {
+      const err = new Error('Таймаут соединения');
+      err.name = 'TimeoutError';
+      req.destroy(err);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function fetchSingleHopWithIpv4Fallback(
+  currentUrl: URL
+): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+  try {
+    const response = await fetch(currentUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: BROWSER_HEADERS,
+    });
+
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
+
+    const contentType = (headers['content-type'] || '').toLowerCase();
+    const shouldReadBody =
+      response.status < 300 || response.status >= 400
+        ? contentType.includes('text/html') || contentType.includes('application/xhtml')
+        : false;
+
+    const body = shouldReadBody ? await readTextLimited(response) : '';
+    if (!shouldReadBody && response.body) {
+      response.body.cancel().catch(() => {});
+    }
+
+    return { status: response.status, headers, body };
+  } catch (primaryErr) {
+    // Retry once via explicit IPv4 socket in case Docker IPv6 caused a timeout or unreachable error
+    try {
+      return await requestIpv4SingleHop(currentUrl);
+    } catch {
+      throw primaryErr;
+    }
+  }
+}
+
+async function safeFetchPageWithRedirects(rawUrl: string): Promise<FetchedPage> {
+  let currentUrl = await assertSafeFetchUrl(rawUrl);
+
+  for (let i = 0; i <= MAX_REDIRECTS; i++) {
+    const hop = await fetchSingleHopWithIpv4Fallback(currentUrl);
+
+    if (hop.status >= 300 && hop.status < 400) {
+      const location = hop.headers['location'];
+      if (!location) {
+        return {
+          status: hop.status,
+          contentType: hop.headers['content-type'] || '',
+          headers: hop.headers,
+          finalUrl: currentUrl,
+          body: hop.body,
+        };
+      }
+      const nextUrl = new URL(location, currentUrl);
+      currentUrl = await assertSafeFetchUrl(nextUrl.toString());
+      continue;
+    }
+
+    return {
+      status: hop.status,
+      contentType: hop.headers['content-type'] || '',
+      headers: hop.headers,
+      finalUrl: currentUrl,
+      body: hop.body,
+    };
+  }
+
+  throw new Error('Превышено максимальное число перенаправлений');
 }
 
 function extractBlocksFromHtml($: cheerio.CheerioAPI): ArticleBlock[] {
@@ -167,18 +408,28 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
   };
 
   try {
-    const { response, finalUrl } = await safeFetchWithRedirects(safeUrl.toString());
-    const contentType = response.headers.get('content-type') || '';
-    const finalDomain = extractDomain(finalUrl.toString());
-    let detectedType = detectTypeFromUrl(finalUrl, contentType);
+    const page = await safeFetchPageWithRedirects(safeUrl.toString());
+    const contentType = page.contentType;
+    const finalDomain = extractDomain(page.finalUrl.toString());
+    let detectedType = detectTypeFromUrl(page.finalUrl, contentType);
+
+    if (page.status >= 400) {
+      return {
+        ...fallback,
+        url: page.finalUrl.toString(),
+        domain: finalDomain,
+        type: detectedType,
+        warning: classifyHttpError(page.status, page.headers, page.body.slice(0, 2000)),
+      };
+    }
 
     if (detectedType === 'image') {
       return {
         ...fallback,
-        url: finalUrl.toString(),
+        url: page.finalUrl.toString(),
         domain: finalDomain,
-        title: decodeURIComponent(finalUrl.pathname.split('/').pop() || finalDomain),
-        cover: sanitizeMediaUrl(finalUrl.toString()),
+        title: decodeURIComponent(page.finalUrl.pathname.split('/').pop() || finalDomain),
+        cover: sanitizeMediaUrl(page.finalUrl.toString()),
         type: 'image',
       };
     }
@@ -186,9 +437,9 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
     if (detectedType === 'document') {
       return {
         ...fallback,
-        url: finalUrl.toString(),
+        url: page.finalUrl.toString(),
         domain: finalDomain,
-        title: decodeURIComponent(finalUrl.pathname.split('/').pop() || finalDomain),
+        title: decodeURIComponent(page.finalUrl.pathname.split('/').pop() || finalDomain),
         type: 'document',
       };
     }
@@ -196,18 +447,35 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
     if (!contentType.toLowerCase().includes('text/html') && !contentType.toLowerCase().includes('application/xhtml')) {
       return {
         ...fallback,
-        url: finalUrl.toString(),
+        url: page.finalUrl.toString(),
         domain: finalDomain,
         type: detectedType,
+        warning: contentType
+          ? `Страница вернула тип контента ${contentType.split(';')[0]}, метаданные HTML недоступны`
+          : 'Сайт вернул пустой ответ без HTML',
       };
     }
 
-    const html = await readTextLimited(response);
+    const html = page.body;
     const $ = cheerio.load(html);
 
-    const ogTitle = $('meta[property="og:title"]').attr('content') || $('meta[name="twitter:title"]').attr('content');
+    const ogTitle =
+      $('meta[property="og:title"]').attr('content') ||
+      $('meta[name="twitter:title"]').attr('content');
     const pageTitle = $('title').first().text();
-    const title = (ogTitle || pageTitle || finalDomain).replace(/\s+/g, ' ').trim().slice(0, 240);
+    const rawTitle = (ogTitle || pageTitle || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+
+    if (isBotChallengePage(page.status, rawTitle, html.slice(0, 4000), page.headers)) {
+      return {
+        ...fallback,
+        url: page.finalUrl.toString(),
+        domain: finalDomain,
+        type: detectedType,
+        warning: 'Сайт показал страницу проверки браузера (Cloudflare / антибот-защита)',
+      };
+    }
+
+    const title = rawTitle || finalDomain;
 
     const ogDesc =
       $('meta[property="og:description"]').attr('content') ||
@@ -218,15 +486,18 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
 
     const ogImage =
       $('meta[property="og:image"]').attr('content') ||
+      $('meta[property="og:image:secure_url"]').attr('content') ||
       $('meta[name="twitter:image"]').attr('content') ||
-      $('meta[property="og:image:url"]').attr('content');
-    const cover = resolveRelativeUrl(ogImage, finalUrl);
+      $('meta[name="twitter:image:src"]').attr('content') ||
+      $('meta[property="og:image:url"]').attr('content') ||
+      $('link[rel="image_src"]').attr('href');
+    const cover = resolveRelativeUrl(ogImage, page.finalUrl);
 
     const iconHref =
       $('link[rel="icon"]').attr('href') ||
       $('link[rel="shortcut icon"]').attr('href') ||
       $('link[rel="apple-touch-icon"]').attr('href');
-    const favicon = resolveRelativeUrl(iconHref, finalUrl) || `${finalUrl.origin}/favicon.ico`;
+    const favicon = resolveRelativeUrl(iconHref, page.finalUrl) || `${page.finalUrl.origin}/favicon.ico`;
 
     const ogType = ($('meta[property="og:type"]').attr('content') || '').toLowerCase();
     if (detectedType === 'link') {
@@ -244,8 +515,8 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
       .slice(0, 15000);
 
     return {
-      url: finalUrl.toString(),
-      title: title || finalDomain,
+      url: page.finalUrl.toString(),
+      title,
       excerpt,
       cover,
       favicon,
@@ -253,8 +524,11 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
       type: detectedType,
       reader_content,
     };
-  } catch {
-    return fallback;
+  } catch (err) {
+    return {
+      ...fallback,
+      warning: formatScrapeError(err),
+    };
   }
 }
 
@@ -269,14 +543,14 @@ export async function scrapeArticleForPdf(rawUrl: string): Promise<ScrapedArticl
       const ytArticle = await scrapeYouTubeArticleForPdf(rawUrl);
       if (ytArticle) return ytArticle;
     }
-    const { response } = await safeFetchWithRedirects(rawUrl);
-    if (!response.ok) return null;
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const page = await safeFetchPageWithRedirects(rawUrl);
+    if (page.status < 200 || page.status >= 400) return null;
+    const contentType = page.contentType.toLowerCase();
     if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
       return null;
     }
 
-    const html = await readTextLimited(response);
+    const html = page.body;
     const $ = cheerio.load(html);
 
     const title = (
@@ -287,6 +561,10 @@ export async function scrapeArticleForPdf(rawUrl: string): Promise<ScrapedArticl
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 240);
+
+    if (isBotChallengePage(page.status, title, html.slice(0, 4000), page.headers)) {
+      return null;
+    }
 
     const excerpt = (
       $('meta[property="og:description"]').attr('content') ||
