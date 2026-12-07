@@ -101,8 +101,10 @@ const DOCKER_COMPOSE_SNIPPET = `services:
     environment:
       - NODE_ENV=production
       - DATA_DIR=/data
-      # Для полных визуальных PDF-снимков и скриншотов обложек (удалите, если не нужен Gotenberg):
-      - GOTENBERG_URL=http://gotenberg:3000
+      # Опционально: прокси для сборщика метаданных и офлайн-копий (HTTP/HTTPS/SOCKS5):
+      # SCRAPER_PROXY_MODE=fallback (по умолчанию — только при сбое прямого запроса) или always
+      # - SCRAPER_PROXY_URL=socks5h://gluetun:1080
+      # - SCRAPER_PROXY_MODE=fallback
       # Своя OpenAI-совместимая ИИ-модель (OpenAI / OpenRouter / Ollama / vLLM):
       - AI_API_URL=\${AI_API_URL:-}
       - AI_API_KEY=\${AI_API_KEY:-}
@@ -112,10 +114,13 @@ const DOCKER_COMPOSE_SNIPPET = `services:
     volumes:
       - dropkeep_data:/data
 
-  # Chromium-рендерер для полных PDF-снимков и скриншотов обложек (можно убрать, если не нужен):
+  # Gotenberg больше НЕ нужен для офлайн-копий (полная HTML-копия со стилями работает встроенно).
+  # Нужен только если хотите скриншоты обложек для сайтов без og:image:
+  # docker compose --profile screenshots up -d
   gotenberg:
     image: gotenberg/gotenberg:8
     container_name: dropkeep-gotenberg
+    profiles: ["screenshots"]
     restart: unless-stopped
 
 volumes:
@@ -193,7 +198,7 @@ const CARD_BUTTON_OPTIONS: Array<{
   { id: 'edit', label: 'Редактировать', icon: Pencil },
   { id: 'open', label: 'Открыть сайт', icon: ExternalLink },
   { id: 'copy', label: 'Копировать ссылку', icon: Copy },
-  { id: 'pdf', label: 'Офлайн PDF', icon: FileDown },
+  { id: 'pdf', label: 'Офлайн-копия', icon: FileDown },
   { id: 'favorite', label: 'Избранное', icon: Star },
   { id: 'trash', label: 'В корзину', icon: Trash2 },
 ];
@@ -372,18 +377,76 @@ export function SettingsModal({
     setImportError('');
     setImportStatus('');
     try {
-      const content = await file.text();
       const lower = file.name.toLowerCase();
-      const format: 'html' | 'json' | 'csv' = lower.endsWith('.json')
+      if (lower.endsWith('.zip')) {
+        const res = await api.importNotesArchive(file);
+        const extras: string[] = [];
+        if (res.attachmentsSaved > 0) extras.push(`изображений: ${res.attachmentsSaved}`);
+        if (res.skippedTrashed > 0) extras.push(`пропущено из корзины: ${res.skippedTrashed}`);
+        const suffix = extras.length ? ` (${extras.join(', ')})` : '';
+        setImportStatus(`Успешно импортировано заметок: ${res.imported}${suffix}`);
+        onDataChanged();
+        return;
+      }
+
+      const content = await file.text();
+      const format: 'html' | 'json' | 'csv' | 'md' | 'txt' = lower.endsWith('.json')
         ? 'json'
         : lower.endsWith('.csv')
           ? 'csv'
-          : 'html';
-      const result = await api.importBookmarks(format, content);
-      setImportStatus(`Успешно импортировано закладок: ${result.imported}`);
+          : lower.endsWith('.md')
+            ? 'md'
+            : lower.endsWith('.txt')
+              ? 'txt'
+              : 'html';
+      const result = await api.importBookmarks(format, content, file.name);
+      setImportStatus(`Успешно импортировано записей: ${result.imported}`);
       onDataChanged();
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Не удалось импортировать файл');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleNotesFilesUpload = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setImporting(true);
+    setImportError('');
+    setImportStatus('');
+    try {
+      let totalImported = 0;
+      let totalSkippedTrashed = 0;
+      let totalAttachments = 0;
+
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.zip')) {
+          const res = await api.importNotesArchive(file);
+          totalImported += res.imported;
+          totalSkippedTrashed += res.skippedTrashed;
+          totalAttachments += res.attachmentsSaved;
+        } else {
+          const content = await file.text();
+          const format: 'json' | 'md' | 'txt' = lower.endsWith('.json')
+            ? 'json'
+            : lower.endsWith('.md')
+              ? 'md'
+              : 'txt';
+          const res = await api.importBookmarks(format, content, file.name);
+          totalImported += res.imported;
+        }
+      }
+
+      const extras: string[] = [];
+      if (totalAttachments > 0) extras.push(`изображений: ${totalAttachments}`);
+      if (totalSkippedTrashed > 0) extras.push(`пропущено из корзины: ${totalSkippedTrashed}`);
+      const suffix = extras.length ? ` (${extras.join(', ')})` : '';
+      setImportStatus(`Успешно импортировано заметок и списков: ${totalImported}${suffix}`);
+      onDataChanged();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Не удалось импортировать заметки');
     } finally {
       setImporting(false);
     }
@@ -959,7 +1022,7 @@ export function SettingsModal({
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
                   <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Офлайн PDF ({stats.offline})
+                    Офлайн-копии ({stats.offline})
                   </div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {formatBytes(stats.snapshotsSizeBytes)}
@@ -967,36 +1030,60 @@ export function SettingsModal({
                 </div>
               </div>
 
-              {/* Import */}
+              {/* Import Bookmarks & Notes */}
               <div className="space-y-2.5">
                 <div>
                   <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    Импорт закладок
+                    Импорт закладок и заметок
                   </h3>
                   <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Raindrop.io, Chrome, Firefox, Safari — форматы Netscape HTML, CSV и JSON.
+                    Закладки из Raindrop.io, Chrome, Firefox, Safari и заметки из Google Keep, Obsidian, Markdown.
                   </p>
                 </div>
 
-                <label className="block border border-dashed border-[#C7D0DC] dark:border-[#424650] hover:border-[#0B72E7] rounded-xl p-5 text-center cursor-pointer transition-colors bg-[#F8F9FB] dark:bg-[#272A30]">
-                  <input
-                    type="file"
-                    accept=".html,.htm,.csv,.json"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleFileUpload(file);
-                      e.target.value = '';
-                    }}
-                  />
-                  <Upload className="w-5 h-5 mx-auto text-[#0B72E7] mb-1.5" />
-                  <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                    {importing ? 'Импорт файла...' : 'Выберите файл .html, .csv или .json'}
-                  </div>
-                  <div className="text-[11.5px] text-[#8B929E] mt-0.5">
-                    Сохраняется дерево коллекций, теги и даты добавления
-                  </div>
-                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="block border border-dashed border-[#C7D0DC] dark:border-[#424650] hover:border-[#0B72E7] rounded-xl p-4 text-center cursor-pointer transition-colors bg-[#F8F9FB] dark:bg-[#272A30]">
+                    <input
+                      type="file"
+                      accept=".html,.htm,.csv,.json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleFileUpload(file);
+                        e.target.value = '';
+                      }}
+                    />
+                    <Upload className="w-5 h-5 mx-auto text-[#0B72E7] mb-1.5" />
+                    <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                      {importing ? 'Импорт...' : 'Закладки (.html, .csv, .json)'}
+                    </div>
+                    <div className="text-[11.5px] text-[#8B929E] mt-0.5">
+                      Сохраняется дерево папок, теги и даты
+                    </div>
+                  </label>
+
+                  <label className="block border border-dashed border-[#C7D0DC] dark:border-[#424650] hover:border-[#0B72E7] rounded-xl p-4 text-center cursor-pointer transition-colors bg-[#F8F9FB] dark:bg-[#272A30]">
+                    <input
+                      type="file"
+                      multiple
+                      accept=".zip,.json,.md,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          handleNotesFilesUpload(e.target.files);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                    <Upload className="w-5 h-5 mx-auto text-[#0B72E7] mb-1.5" />
+                    <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                      {importing ? 'Импорт...' : 'Google Keep (.zip / .json) и .md'}
+                    </div>
+                    <div className="text-[11.5px] text-[#8B929E] mt-0.5">
+                      Архив Takeout: тексты, чек-листы, цвета, метки и фото
+                    </div>
+                  </label>
+                </div>
 
                 {importStatus && (
                   <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-[12.5px] text-emerald-700 dark:text-emerald-300">
@@ -1447,18 +1534,28 @@ export function SettingsModal({
                     <Container className="w-4 h-4 text-[#0B72E7] shrink-0" />
                     <span>Сервер и Docker</span>
                   </div>
-                  <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    PDF-движок:{' '}
-                    {stats.pdfEngineStatus === 'chromium_unreachable' ? (
-                      <strong className="text-amber-600 dark:text-amber-400 font-medium">
-                        Встроенный (Gotenberg недоступен по GOTENBERG_URL)
-                      </strong>
-                    ) : (
-                      <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
-                        {stats.pdfEngine === 'chromium'
-                          ? 'Полная страница (Chromium / Gotenberg · подключён)'
-                          : 'Встроенный (статья + обложка)'}
-                      </strong>
+                  <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
+                    Офлайн-копии:{' '}
+                    <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
+                      Полная HTML-копия страницы (со стилями и картинками, без Gotenberg)
+                    </strong>
+                    {' · '}
+                    Прокси сборщика:{' '}
+                    <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
+                      {stats.scraperProxy?.configured
+                        ? `${stats.scraperProxy.protocol.toUpperCase()} (${
+                            stats.scraperProxy.mode === 'always' ? 'всегда' : 'фолбэк'
+                          })`
+                        : 'не задан'}
+                    </strong>
+                    {stats.pdfEngineStatus === 'chromium' && (
+                      <>
+                        {' · '}
+                        Скриншоты обложек:{' '}
+                        <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
+                          Gotenberg подключён
+                        </strong>
+                      </>
                     )}
                     {' · '}
                     Том данных: <code className="font-mono">/data</code>

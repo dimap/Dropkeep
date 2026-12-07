@@ -1004,7 +1004,7 @@ export function InspectorPanel({
                     )}
                     <div className="min-w-0">
                       <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] truncate">
-                        {bookmark.snapshot_size > 0 ? 'Офлайн PDF сохранён' : 'Офлайн-снимок PDF'}
+                        {bookmark.snapshot_size > 0 ? 'Офлайн-копия сохранена' : 'Офлайн-копия страницы'}
                       </div>
                       {bookmark.snapshot_size > 0 && (
                         <div className="text-[11px] text-[#7A828F] tabular-nums">
@@ -1024,13 +1024,13 @@ export function InspectorPanel({
                         onClick={() => onOpenPdf(bookmark)}
                         className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium whitespace-nowrap"
                       >
-                        Читать PDF
+                        Читать
                       </button>
                       <button
                         type="button"
                         onClick={() => api.downloadPdfSnapshot(bookmark.id, bookmark.title).catch(() => {})}
-                        title="Скачать PDF"
-                        aria-label="Скачать PDF"
+                        title="Скачать офлайн-копию"
+                        aria-label="Скачать офлайн-копию"
                         className="w-7 h-7 rounded-md border border-[#E2E5EB] dark:border-[#383B42] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -1044,7 +1044,7 @@ export function InspectorPanel({
                       className="h-7 px-2.5 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       {savingPdf && <Loader2 className="w-3 h-3 animate-spin" />}
-                      <span>{savingPdf ? 'Сохранение...' : 'Сохранить PDF'}</span>
+                      <span>{savingPdf ? 'Сохранение...' : 'Сохранить копию'}</span>
                     </button>
                   )}
                 </div>
@@ -1481,16 +1481,16 @@ export function InspectorPanel({
                     ) : (
                       <FileDown className="w-4 h-4 text-[#5F6672] dark:text-[#A1A7B3]" />
                     )}
-                    <span>Локальный PDF-снимок</span>
+                    <span>Локальная офлайн-копия</span>
                   </h3>
                   <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] mt-0.5 leading-relaxed">
                     {bookmark.snapshot_size > 0
-                      ? `Сохранён на сервере (${formatBytes(bookmark.snapshot_size)}${
+                      ? `Сохранена на сервере (${formatBytes(bookmark.snapshot_size)}${
                           bookmark.snapshot_created_at
                             ? ` · ${formatShortDate(bookmark.snapshot_created_at)}`
                             : ''
-                        }). Доступен без интернета.`
-                      : 'Сохраняет структурированную копию статьи, заметки и выделения в локальный PDF-файл в томе /data/snapshots/.'}
+                        }). Открывается автономно даже при удалении оригинала.`
+                      : 'Сохраняет очищенную статью со встроенными изображениями, без рекламы и cookie-баннеров, в автономный HTML-файл.'}
                   </p>
                 </div>
               </div>
@@ -1503,7 +1503,7 @@ export function InspectorPanel({
                     className="h-8 px-3 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12px] font-medium inline-flex items-center gap-1.5"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>Открыть PDF</span>
+                    <span>Открыть копию</span>
                   </button>
                   <button
                     type="button"
@@ -1517,7 +1517,7 @@ export function InspectorPanel({
                     type="button"
                     disabled={savingPdf}
                     onClick={() => onSaveOfflinePdf(bookmark)}
-                    title="Пересоздать PDF со свежими данными"
+                    title="Пересоздать офлайн-копию со свежими данными"
                     className="h-8 px-2.5 rounded-md bg-white dark:bg-[#2E3138] border border-[#D4DCE6] dark:border-[#3F434D] text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${savingPdf ? 'animate-spin' : ''}`} />
@@ -1527,7 +1527,7 @@ export function InspectorPanel({
                     type="button"
                     disabled={savingPdf}
                     onClick={() => onDeleteOfflinePdf(bookmark)}
-                    title="Удалить локальный PDF-файл"
+                    title="Удалить локальную копию"
                     className="h-8 px-2 rounded-md text-[12px] text-[#8B929E] hover:text-red-600 hover:bg-red-500/10 inline-flex items-center"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1545,7 +1545,7 @@ export function InspectorPanel({
                   ) : (
                     <FileDown className="w-3.5 h-3.5" />
                   )}
-                  <span>{savingPdf ? 'Создание PDF...' : 'Сохранить PDF оффлайн'}</span>
+                  <span>{savingPdf ? 'Сохранение копии...' : 'Сохранить офлайн-копию'}</span>
                 </button>
               )}
             </section>

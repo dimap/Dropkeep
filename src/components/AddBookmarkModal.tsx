@@ -871,7 +871,7 @@ export function AddBookmarkModal({
                       onChange={(e) => setSaveOfflinePdf(e.target.checked)}
                       className="rounded border-[#CBD5E1] accent-[#0B72E7]"
                     />
-                    <span>Сохранить PDF-снимок для чтения оффлайн</span>
+                    <span>Сохранить офлайн-копию страницы (без рекламы)</span>
                   </label>
                   {isYoutubeLink && aiConfigured && (
                     <label className="inline-flex items-center gap-2 text-[12.5px] text-[#0B72E7] dark:text-[#58A6FF] cursor-pointer">

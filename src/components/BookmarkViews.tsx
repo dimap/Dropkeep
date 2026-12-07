@@ -321,8 +321,8 @@ const BookmarkItem = memo(function BookmarkItem({
             type="button"
             disabled={isSavingPdf}
             onClick={() => (bm.snapshot_size > 0 ? onOpenPdf(bm) : onSaveOfflinePdf(bm))}
-            title={bm.snapshot_size > 0 ? 'Открыть офлайн PDF' : 'Сохранить PDF оффлайн'}
-            aria-label={bm.snapshot_size > 0 ? 'Открыть офлайн PDF' : 'Сохранить PDF оффлайн'}
+            title={bm.snapshot_size > 0 ? 'Открыть офлайн-копию' : 'Сохранить офлайн-копию'}
+            aria-label={bm.snapshot_size > 0 ? 'Открыть офлайн-копию' : 'Сохранить офлайн-копию'}
             className={`${btnSize} rounded flex items-center justify-center hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] transition-colors disabled:opacity-60 ${
               bm.snapshot_size > 0
                 ? 'text-[#0B72E7] dark:text-[#58A6FF]'

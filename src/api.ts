@@ -207,6 +207,27 @@ export const api = {
     apiFetch<Bookmark>(`/api/bookmarks/${encodeURIComponent(id)}/snapshot`, {
       method: 'DELETE',
     }),
+  fetchSnapshotContent: async (
+    id: string
+  ): Promise<{ format: 'html'; html: string } | { format: 'pdf'; buffer: ArrayBuffer }> => {
+    const headers = new Headers({ 'X-Requested-With': 'dropkeep' });
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const res = await fetch(`/api/bookmarks/${encodeURIComponent(id)}/snapshot`, {
+      headers,
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      throw new Error('Не удалось загрузить офлайн-копию');
+    }
+    const formatHeader = (res.headers.get('X-Snapshot-Format') || '').toLowerCase();
+    const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+    if (formatHeader === 'html' || contentType.includes('text/html')) {
+      return { format: 'html', html: await res.text() };
+    }
+    return { format: 'pdf', buffer: await res.arrayBuffer() };
+  },
   fetchPdfSnapshotBuffer: async (id: string): Promise<ArrayBuffer> => {
     const headers = new Headers({ 'X-Requested-With': 'dropkeep' });
     if (authToken) {
@@ -217,7 +238,7 @@ export const api = {
       credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error('Не удалось загрузить PDF-снимок');
+      throw new Error('Не удалось загрузить офлайн-копию');
     }
     return await res.arrayBuffer();
   },
@@ -231,8 +252,11 @@ export const api = {
       credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error('Не удалось скачать PDF-снимок');
+      throw new Error('Не удалось скачать офлайн-копию');
     }
+    const formatHeader = (res.headers.get('X-Snapshot-Format') || '').toLowerCase();
+    const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+    const ext = formatHeader === 'html' || contentType.includes('text/html') ? 'html' : 'pdf';
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -242,7 +266,7 @@ export const api = {
         .replace(/[^\p{L}\p{N}\s_-]+/gu, '')
         .trim()
         .slice(0, 80) || 'dropkeep-offline';
-    a.download = `${safeName}.pdf`;
+    a.download = `${safeName}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -360,11 +384,51 @@ export const api = {
     }),
 
   // Import & Export
-  importBookmarks: (format: 'html' | 'json' | 'csv', content: string) =>
+  importBookmarks: (format: 'html' | 'json' | 'csv' | 'md' | 'txt', content: string, filename?: string) =>
     apiFetch<{ imported: number }>('/api/import', {
       method: 'POST',
-      body: JSON.stringify({ format, content }),
+      body: JSON.stringify({ format, content, filename }),
     }),
+
+  importNotesArchive: async (
+    file: File
+  ): Promise<{
+    imported: number;
+    skippedTrashed: number;
+    attachmentsSaved: number;
+    source: 'google_keep' | 'markdown' | 'mixed';
+  }> => {
+    const headers = new Headers({
+      'Content-Type': 'application/zip',
+      'X-Requested-With': 'dropkeep',
+    });
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const buffer = await file.arrayBuffer();
+    const res = await fetch('/api/import/notes-archive', {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: buffer,
+    });
+    if (!res.ok) {
+      let message = `Ошибка импорта архива (${res.status})`;
+      try {
+        const data = (await res.json()) as { error?: string };
+        if (data.error) message = data.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(message);
+    }
+    return (await res.json()) as {
+      imported: number;
+      skippedTrashed: number;
+      attachmentsSaved: number;
+      source: 'google_keep' | 'markdown' | 'mixed';
+    };
+  },
 
   downloadExport: async (format: 'html' | 'json' | 'csv') => {
     const headers = new Headers({ 'X-Requested-With': 'dropkeep' });

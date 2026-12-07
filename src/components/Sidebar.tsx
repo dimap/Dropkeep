@@ -319,7 +319,7 @@ export const Sidebar = memo(function Sidebar({
     { key: 'link', label: 'Ссылки', count: stats.links, icon: Link2 },
     { key: 'document', label: 'Документы', count: stats.documents, icon: FileText },
     { key: 'highlights', label: 'С заметками', count: stats.highlights, icon: Highlighter },
-    { key: 'offline', label: 'Офлайн PDF', count: stats.offline, icon: HardDrive },
+    { key: 'offline', label: 'Офлайн-копии', count: stats.offline, icon: HardDrive },
     { key: 'untagged', label: 'Без тегов', count: stats.untagged, icon: Tag },
     { key: 'duplicates', label: 'Дубликаты', count: stats.duplicates, icon: Copy },
     { key: 'broken', label: 'Сломанные', count: stats.broken, icon: Unlink },

@@ -70,13 +70,29 @@
       <!-- Save Bookmark View -->
       <main id="saveView" class="content" hidden>
         <div id="duplicateBanner" class="notice notice-info" hidden>
-          <span class="notice-text">Эта ссылка уже сохранена в Dropkeep.</span>
-          <button id="openExistingBtn" type="button" class="link-btn">Открыть</button>
+          <span class="notice-text">Эта ссылка уже сохранена.</span>
+          <div class="notice-actions">
+            <button id="appendQuoteBtn" type="button" class="link-btn" hidden>
+              + Цитата
+            </button>
+            <button id="updateSnapshotBtn" type="button" class="link-btn">
+              Копия
+            </button>
+            <button id="openExistingBtn" type="button" class="link-btn">Открыть</button>
+          </div>
         </div>
 
         <div id="saveError" class="notice notice-error" hidden></div>
 
         <form id="saveForm" class="form">
+          <div id="coverPreviewRow" class="cover-preview-row" hidden>
+            <img id="coverPreviewImg" class="cover-preview-img" alt="" />
+            <div class="cover-preview-meta">
+              <span class="cover-preview-badge">Превью со вкладки</span>
+              <button id="clearCoverBtn" type="button" class="link-btn">Убрать</button>
+            </div>
+          </div>
+
           <div class="field">
             <label for="urlInput" class="label">Ссылка</label>
             <div class="url-row">
@@ -104,15 +120,38 @@
           <div class="field">
             <div class="label-row">
               <label for="excerptInput" class="label">Описание</label>
-              <button id="aiSuggestBtn" type="button" class="inline-action" hidden>
-                Заполнить с ИИ
-              </button>
+              <div class="label-actions">
+                <button id="toggleHighlightBtn" type="button" class="inline-action">
+                  + Цитата
+                </button>
+                <button id="aiSuggestBtn" type="button" class="inline-action" hidden>
+                  Заполнить с ИИ
+                </button>
+              </div>
             </div>
             <textarea
               id="excerptInput"
               class="textarea"
               rows="2"
-              placeholder="Краткое описание или выделенный фрагмент"
+              placeholder="Краткое описание страницы"
+            ></textarea>
+          </div>
+
+          <div id="highlightField" class="field highlight-field" hidden>
+            <div class="label-row">
+              <label for="highlightInput" class="label">Цитата (в выделения)</label>
+              <div class="color-dots" role="radiogroup" aria-label="Цвет цитаты">
+                <button type="button" class="color-dot dot-yellow active" data-color="yellow" title="Жёлтый" aria-pressed="true"></button>
+                <button type="button" class="color-dot dot-blue" data-color="blue" title="Синий" aria-pressed="false"></button>
+                <button type="button" class="color-dot dot-pink" data-color="pink" title="Розовый" aria-pressed="false"></button>
+                <button type="button" class="color-dot dot-green" data-color="green" title="Зелёный" aria-pressed="false"></button>
+              </div>
+            </div>
+            <textarea
+              id="highlightInput"
+              class="textarea textarea-quote"
+              rows="2"
+              placeholder="Выделенный фрагмент со страницы"
             ></textarea>
           </div>
 
@@ -151,8 +190,13 @@
             <div id="suggestedTags" class="tag-suggestions" hidden></div>
           </div>
 
+          <label class="checkbox-row">
+            <input id="saveOfflineCheckbox" type="checkbox" />
+            <span>Сохранить офлайн-копию страницы (со вкладки)</span>
+          </label>
+
           <div class="form-footer">
-            <span class="hint">Ctrl+Enter для сохранения</span>
+            <span class="hint">Ctrl+Enter</span>
             <button id="saveSubmitBtn" type="submit" class="btn-primary">
               Сохранить закладку
             </button>
@@ -167,7 +211,7 @@
             <polyline points="20 6 9 17 4 12" />
           </svg>
         </div>
-        <h2 class="success-title">Закладка сохранена</h2>
+        <h2 id="successTitle" class="success-title">Закладка сохранена</h2>
         <p id="successSummary" class="success-subtitle"></p>
         <div class="success-actions">
           <button id="successOpenBtn" type="button" class="btn-secondary">Открыть Dropkeep</button>

@@ -9,9 +9,13 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - DATA_DIR=/data
-      # Chromium sidecar for full visual PDF snapshots & cover screenshots
-      # (remove this variable and the gotenberg service below for a lightweight install)
-      - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
+      # Optional HTTP/HTTPS/SOCKS5 proxy for scraping & offline archiving (fallback = used only on timeout/block):
+      - SCRAPER_PROXY_URL=${SCRAPER_PROXY_URL:-}
+      - SCRAPER_PROXY_MODE=${SCRAPER_PROXY_MODE:-fallback}
+      # Optional: Gotenberg Chromium sidecar ONLY for fallback cover screenshots when a site has no og:image
+      # (Offline Wayback-style HTML copies work natively without Gotenberg!)
+      # To enable Gotenberg, uncomment GOTENBERG_URL and run: docker compose --profile screenshots up -d
+      # - GOTENBERG_URL=http://gotenberg:3000
       # Optional: custom OpenAI-compatible AI model (tagging, smart search, TL;DR, YouTube summaries)
       # (OpenAI, OpenRouter, DeepSeek, Ollama, vLLM, LM Studio, etc.)
       - AI_API_URL=${AI_API_URL:-}
@@ -28,12 +32,15 @@ services:
       timeout: 5s
       retries: 3
 
-  # Chromium sidecar for full visual webpage-to-PDF snapshots and cover screenshots (x86_64 & ARM64)
-  # Remove this service (and GOTENBERG_URL above) if you only want the built-in lightweight PDF engine.
+  # Optional Chromium sidecar ONLY for fallback cover screenshots (not required for offline page copies!).
+  # Start with: docker compose --profile screenshots up -d
   gotenberg:
     image: gotenberg/gotenberg:8
     container_name: dropkeep-gotenberg
+    profiles: ["screenshots"]
     restart: unless-stopped
+    # If your server needs a proxy for Chromium too, uncomment and set your proxy address:
+    # command: ["gotenberg", "--chromium-proxy-server=http://your-proxy:8080"]
 
 volumes:
   dropkeep_data:

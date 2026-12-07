@@ -70,7 +70,13 @@ import {
   parseNetscapeHtml,
 } from './server/importExport.ts';
 import { checkBookmarkAvailability } from './server/linkChecker.ts';
-import { formatScrapeError, scrapeUrlMetadata } from './server/scraper.ts';
+import {
+  isGoogleKeepNoteJson,
+  parseGoogleKeepNote,
+  parseMarkdownOrTextNote,
+  parseNotesZipArchive,
+} from './server/notesImport.ts';
+import { formatScrapeError, getScraperProxyInfo, scrapeUrlMetadata } from './server/scraper.ts';
 import { isYouTubeUrl, scrapeYouTubeMetadata } from './server/youtube.ts';
 import {
   captureCoverScreenshot,
@@ -83,7 +89,7 @@ import {
 import {
   checkGotenbergHealth,
   generateBookmarkPdfSnapshot,
-  getSnapshotFilePath,
+  getSnapshotFileInfo,
   removeSnapshotFile,
 } from './server/snapshot.ts';
 import type { BookmarkType, CardColor, HighlightColor, TodoItem } from './server/types.ts';
@@ -103,7 +109,7 @@ async function startServer(): Promise<void> {
     res.setHeader('Referrer-Policy', 'same-origin');
     next();
   });
-  app.use(express.json({ limit: '8mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
   app.use('/api', apiCorsMiddleware);
 
@@ -302,6 +308,7 @@ async function startServer(): Promise<void> {
         ...baseStats,
         pdfEngine: pdfEngineStatus === 'chromium' ? 'chromium' : 'builtin',
         pdfEngineStatus,
+        scraperProxy: getScraperProxyInfo(),
       },
       aiConfigured: getAiStatus().configured,
     });
@@ -450,13 +457,37 @@ async function startServer(): Promise<void> {
         }
       }
 
+      if (Array.isArray(req.body?.highlights) && req.body.highlights.length > 0) {
+        const incomingHighlights = req.body.highlights.slice(0, 20);
+        let addedAny = false;
+        for (const item of incomingHighlights) {
+          const text = typeof item?.text === 'string' ? item.text.trim() : '';
+          if (!text) continue;
+          try {
+            addHighlight(created.id, {
+              text,
+              note: typeof item?.note === 'string' ? item.note : '',
+              color: item?.color as HighlightColor | undefined,
+            });
+            addedAny = true;
+          } catch {
+            // Skip invalid highlight entry
+          }
+        }
+        if (addedAny) {
+          const refreshed = getBookmarkById(created.id);
+          if (refreshed) created = refreshed;
+        }
+      }
+
       if (req.body?.save_offline_pdf && created.url) {
         try {
-          const snap = await generateBookmarkPdfSnapshot(created);
+          const providedHtml = typeof req.body?.offline_html === 'string' ? req.body.offline_html : undefined;
+          const snap = await generateBookmarkPdfSnapshot(created, { providedHtml });
           const withSnap = updateBookmarkSnapshot(created.id, snap);
           if (withSnap) created = withSnap;
         } catch {
-          // Bookmark itself is created even if PDF snapshot fails
+          // Bookmark itself is created even if offline copy fails
         }
       }
 
@@ -640,7 +671,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // --- Offline PDF Snapshots ---
+  // --- Offline Page Copies (Readability Self-Contained HTML + legacy PDF support) ---
   app.post('/api/bookmarks/:id/snapshot', async (req, res) => {
     const existing = getBookmarkById(req.params.id);
     if (!existing) {
@@ -648,16 +679,17 @@ async function startServer(): Promise<void> {
       return;
     }
     if (!existing.url) {
-      res.status(400).json({ error: 'PDF-снимок доступен только для веб-закладок' });
+      res.status(400).json({ error: 'Офлайн-копия доступна только для веб-закладок' });
       return;
     }
     try {
-      const snap = await generateBookmarkPdfSnapshot(existing);
+      const providedHtml = typeof req.body?.html === 'string' ? req.body.html : undefined;
+      const snap = await generateBookmarkPdfSnapshot(existing, { providedHtml });
       const updated = updateBookmarkSnapshot(existing.id, snap);
       res.json(updated);
     } catch (err) {
       res.status(500).json({
-        error: err instanceof Error ? err.message : 'Не удалось создать PDF-снимок',
+        error: err instanceof Error ? err.message : 'Не удалось создать офлайн-копию',
       });
     }
   });
@@ -668,9 +700,9 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Закладка не найдена' });
       return;
     }
-    const filePath = getSnapshotFilePath(existing.id);
-    if (!filePath) {
-      res.status(404).json({ error: 'Офлайн PDF-снимок не найден' });
+    const info = getSnapshotFileInfo(existing.id);
+    if (!info) {
+      res.status(404).json({ error: 'Офлайн-копия не найдена' });
       return;
     }
 
@@ -681,13 +713,20 @@ async function startServer(): Promise<void> {
         .slice(0, 80) || 'bookmark';
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
 
-    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Type', info.contentType);
+    res.setHeader('X-Snapshot-Format', info.format);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (info.format === 'html') {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' https: http:; font-src data: https: http:; sandbox allow-popups allow-popups-to-escape-sandbox"
+      );
+    }
     res.setHeader(
       'Content-Disposition',
-      `${disposition}; filename="dropkeep-offline.pdf"; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.pdf')}`
+      `${disposition}; filename="dropkeep-offline.${info.extension}"; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.' + info.extension)}`
     );
-    fs.createReadStream(filePath).pipe(res);
+    fs.createReadStream(info.filePath).pipe(res);
   });
 
   app.delete('/api/bookmarks/:id/snapshot', (req, res) => {
@@ -1118,9 +1157,62 @@ async function startServer(): Promise<void> {
   });
 
   // --- Import / Export ---
+  app.post(
+    '/api/import/notes-archive',
+    express.raw({
+      type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
+      limit: '25mb',
+    }),
+    (req, res) => {
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({ error: 'Передайте корректный ZIP-архив с заметками' });
+        return;
+      }
+
+      try {
+        const parsed = parseNotesZipArchive(req.body);
+        let importedCount = 0;
+
+        for (const item of parsed.items) {
+          const colId = item.folderPath.length ? ensureCollectionPath(item.folderPath) : null;
+          try {
+            createBookmark({
+              url: '',
+              title: item.title,
+              note: item.note,
+              cover: item.cover,
+              type: item.type,
+              card_color: item.card_color,
+              todo_items: item.todo_items,
+              collection_id: colId,
+              is_favorite: item.is_favorite,
+              tags: item.tags,
+              created_at: item.created_at,
+            });
+            importedCount++;
+          } catch {
+            // Skip invalid note records
+          }
+        }
+
+        res.json({
+          imported: importedCount,
+          skippedTrashed: parsed.skippedTrashed,
+          attachmentsSaved: parsed.attachmentsSaved,
+          source: parsed.source,
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Ошибка разбора архива заметок',
+        });
+      }
+    }
+  );
+
   app.post('/api/import', (req, res) => {
     const format = req.body?.format;
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
+    const filename = typeof req.body?.filename === 'string' ? req.body.filename : 'note.md';
     if (!content.trim()) {
       res.status(400).json({ error: 'Пустой файл импорта' });
       return;
@@ -1129,48 +1221,139 @@ async function startServer(): Promise<void> {
     try {
       let importedCount = 0;
 
-      if (format === 'json') {
-        const parsed = JSON.parse(content) as {
-          collections?: Array<{ title: string }>;
-          bookmarks?: Array<{
-            url?: string;
-            title?: string;
-            excerpt?: string;
-            note?: string;
-            cover?: string;
-            type?: BookmarkType;
-            card_color?: CardColor;
-            todo_items?: TodoItem[];
-            tags?: string[];
-            folder?: string;
-            created_at?: string;
-          }>;
-        };
-        const items = Array.isArray(parsed) ? parsed : parsed.bookmarks || [];
-        for (const item of items) {
-          const isLocal = item?.type === 'note' || item?.type === 'todo';
-          if (!isLocal && !item?.url) continue;
-          const folderPath = typeof item.folder === 'string' && item.folder.trim()
-            ? item.folder.split('/').map((s: string) => s.trim()).filter(Boolean)
-            : [];
-          const colId = folderPath.length ? ensureCollectionPath(folderPath) : null;
-          try {
+      if (format === 'md' || format === 'txt') {
+        const noteItem = parseMarkdownOrTextNote(content, filename, ['Импорт заметок']);
+        if (noteItem) {
+          const colId = noteItem.folderPath.length ? ensureCollectionPath(noteItem.folderPath) : null;
+          createBookmark({
+            url: '',
+            title: noteItem.title,
+            note: noteItem.note,
+            cover: noteItem.cover,
+            type: noteItem.type,
+            card_color: noteItem.card_color,
+            todo_items: noteItem.todo_items,
+            collection_id: colId,
+            is_favorite: noteItem.is_favorite,
+            tags: noteItem.tags,
+            created_at: noteItem.created_at,
+          });
+          importedCount = 1;
+        }
+      } else if (format === 'json') {
+        const parsed = JSON.parse(content) as unknown;
+
+        // Auto-detect single Google Keep JSON note export
+        if (isGoogleKeepNoteJson(parsed)) {
+          const keepRes = parseGoogleKeepNote(parsed, { fallbackFilename: filename });
+          if (keepRes.item) {
+            const colId = keepRes.item.folderPath.length
+              ? ensureCollectionPath(keepRes.item.folderPath)
+              : null;
             createBookmark({
-              url: item.url || '',
-              title: item.title,
-              excerpt: item.excerpt,
-              note: item.note,
-              cover: item.cover,
-              type: item.type,
-              card_color: item.card_color,
-              todo_items: Array.isArray(item.todo_items) ? item.todo_items : undefined,
+              url: '',
+              title: keepRes.item.title,
+              note: keepRes.item.note,
+              cover: keepRes.item.cover,
+              type: keepRes.item.type,
+              card_color: keepRes.item.card_color,
+              todo_items: keepRes.item.todo_items,
               collection_id: colId,
-              tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
-              created_at: item.created_at,
+              is_favorite: keepRes.item.is_favorite,
+              tags: keepRes.item.tags,
+              created_at: keepRes.item.created_at,
             });
-            importedCount++;
-          } catch {
-            // Skip invalid URLs in batch import
+            importedCount = 1;
+          }
+        } else {
+          const rawObj = parsed as {
+            collections?: Array<{ title: string }>;
+            bookmarks?: Array<{
+              url?: string;
+              title?: string;
+              excerpt?: string;
+              note?: string;
+              cover?: string;
+              type?: BookmarkType;
+              card_color?: CardColor;
+              todo_items?: TodoItem[];
+              tags?: string[];
+              folder?: string;
+              created_at?: string;
+            }>;
+          };
+          const items = Array.isArray(parsed) ? parsed : rawObj.bookmarks || [];
+          for (const item of items) {
+            // Also handle an array of Google Keep JSON notes
+            if (isGoogleKeepNoteJson(item)) {
+              const keepRes = parseGoogleKeepNote(item, { fallbackFilename: filename });
+              if (keepRes.item) {
+                const colId = keepRes.item.folderPath.length
+                  ? ensureCollectionPath(keepRes.item.folderPath)
+                  : null;
+                try {
+                  createBookmark({
+                    url: '',
+                    title: keepRes.item.title,
+                    note: keepRes.item.note,
+                    cover: keepRes.item.cover,
+                    type: keepRes.item.type,
+                    card_color: keepRes.item.card_color,
+                    todo_items: keepRes.item.todo_items,
+                    collection_id: colId,
+                    is_favorite: keepRes.item.is_favorite,
+                    tags: keepRes.item.tags,
+                    created_at: keepRes.item.created_at,
+                  });
+                  importedCount++;
+                } catch {
+                  // Skip invalid note
+                }
+              }
+              continue;
+            }
+
+            const bmItem = item as {
+              url?: string;
+              title?: string;
+              excerpt?: string;
+              note?: string;
+              cover?: string;
+              type?: BookmarkType;
+              card_color?: CardColor;
+              todo_items?: TodoItem[];
+              tags?: string[];
+              folder?: string;
+              created_at?: string;
+            };
+            const isLocal = bmItem?.type === 'note' || bmItem?.type === 'todo';
+            if (!isLocal && !bmItem?.url) continue;
+            const folderPath =
+              typeof bmItem.folder === 'string' && bmItem.folder.trim()
+                ? bmItem.folder
+                    .split('/')
+                    .map((s: string) => s.trim())
+                    .filter(Boolean)
+                : [];
+            const colId = folderPath.length ? ensureCollectionPath(folderPath) : null;
+            try {
+              createBookmark({
+                url: bmItem.url || '',
+                title: bmItem.title,
+                excerpt: bmItem.excerpt,
+                note: bmItem.note,
+                cover: bmItem.cover,
+                type: bmItem.type,
+                card_color: bmItem.card_color,
+                todo_items: Array.isArray(bmItem.todo_items) ? bmItem.todo_items : undefined,
+                collection_id: colId,
+                tags: Array.isArray(bmItem.tags) ? bmItem.tags.map(String) : [],
+                created_at: bmItem.created_at,
+              });
+              importedCount++;
+            } catch {
+              // Skip invalid URLs in batch import
+            }
           }
         }
       } else if (format === 'csv') {

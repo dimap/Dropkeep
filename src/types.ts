@@ -153,6 +153,11 @@ export interface SmartStats {
   snapshotsSizeBytes: number;
   pdfEngine?: 'chromium' | 'builtin';
   pdfEngineStatus?: 'chromium' | 'chromium_unreachable' | 'builtin';
+  scraperProxy?: {
+    configured: boolean;
+    mode: 'fallback' | 'always';
+    protocol: string;
+  };
   dbPath: string;
 }
 

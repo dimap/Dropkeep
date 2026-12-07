@@ -3,6 +3,8 @@ import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
 import * as cheerio from 'cheerio';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
 import { assertSafeFetchUrl, extractDomain, sanitizeMediaUrl } from './security.ts';
 import type { ArticleBlock, BookmarkType, ScrapedArticle, ScrapedMetadata } from './types.ts';
 import { isYouTubeUrl, scrapeYouTubeArticleForPdf, scrapeYouTubeMetadata } from './youtube.ts';
@@ -14,9 +16,18 @@ try {
   // ignore on environments where setDefaultResultOrder is unavailable
 }
 
-const MAX_BYTES = 1_500_000; // 1.5 MB limit
+const MAX_BYTES = 1_500_000; // 1.5 MB limit for metadata scraping
+const MAX_ARCHIVE_HTML_BYTES = 3_000_000; // 3 MB limit for offline HTML archive
 const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 10_500;
+const ALLOWED_PROXY_PROTOCOLS = new Set([
+  'http:',
+  'https:',
+  'socks4:',
+  'socks4a:',
+  'socks5:',
+  'socks5h:',
+]);
 
 export const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
@@ -36,12 +47,55 @@ const BROWSER_HEADERS: Record<string, string> = {
 const BOT_CHALLENGE_TITLE_RE =
   /^(just a moment|attention required|checking your browser|access denied|ddos-guard|one more step|verify you are human|security check|один момент|проверка браузера)/i;
 
-interface FetchedPage {
+export interface FetchedPage {
   status: number;
   contentType: string;
   headers: Record<string, string>;
   finalUrl: URL;
   body: string;
+}
+
+export interface ScraperProxyInfo {
+  configured: boolean;
+  mode: 'fallback' | 'always';
+  protocol: string;
+}
+
+interface ParsedProxyConfig {
+  rawUrl: string;
+  protocol: string;
+  mode: 'fallback' | 'always';
+}
+
+function getParsedProxyConfig(): ParsedProxyConfig | null {
+  const raw = (process.env.SCRAPER_PROXY_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (!ALLOWED_PROXY_PROTOCOLS.has(parsed.protocol)) {
+      return null;
+    }
+    const modeRaw = (process.env.SCRAPER_PROXY_MODE || 'fallback').trim().toLowerCase();
+    const mode: 'fallback' | 'always' = modeRaw === 'always' ? 'always' : 'fallback';
+    return { rawUrl: raw, protocol: parsed.protocol.replace(/:$/, ''), mode };
+  } catch {
+    return null;
+  }
+}
+
+export function getScraperProxyInfo(): ScraperProxyInfo {
+  const cfg = getParsedProxyConfig();
+  if (!cfg) {
+    return { configured: false, mode: 'fallback', protocol: '' };
+  }
+  return { configured: true, mode: cfg.mode, protocol: cfg.protocol };
+}
+
+function createProxyAgent(proxyUrl: string, protocol: string): http.Agent {
+  if (protocol.startsWith('socks')) {
+    return new SocksProxyAgent(proxyUrl);
+  }
+  return new HttpsProxyAgent(proxyUrl);
 }
 
 function detectTypeFromUrl(url: URL, contentType: string): BookmarkType {
@@ -144,7 +198,7 @@ function classifyHttpError(status: number, headers: Record<string, string>, html
   return `Сайт вернул HTTP ${status}`;
 }
 
-function isBotChallengePage(status: number, title: string, html: string, headers: Record<string, string>): boolean {
+export function isBotChallengePage(status: number, title: string, html: string, headers: Record<string, string>): boolean {
   if (BOT_CHALLENGE_TITLE_RE.test(title.trim())) return true;
   if ((headers['cf-mitigated'] || '').toLowerCase() === 'challenge') return true;
   if (status >= 400 && /challenges\.cloudflare\.com|__cf_chl_|ddos-guard/i.test(html)) {
@@ -153,7 +207,7 @@ function isBotChallengePage(status: number, title: string, html: string, headers
   return false;
 }
 
-async function readTextLimited(response: Response): Promise<string> {
+async function readTextLimited(response: Response, maxBytes: number): Promise<string> {
   if (!response.body) return '';
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -164,8 +218,8 @@ async function readTextLimited(response: Response): Promise<string> {
     if (done) break;
     if (value) {
       total += value.byteLength;
-      if (total > MAX_BYTES) {
-        chunks.push(value.subarray(0, Math.max(0, value.byteLength - (total - MAX_BYTES))));
+      if (total > maxBytes) {
+        chunks.push(value.subarray(0, Math.max(0, value.byteLength - (total - maxBytes))));
         await reader.cancel();
         break;
       }
@@ -176,16 +230,36 @@ async function readTextLimited(response: Response): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+interface SingleHopResult {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
 /**
- * Fallback single-hop HTTP(S) GET explicitly forcing IPv4 (family: 4),
- * useful in Docker containers where dual-stack domains stall on unrouted IPv6.
+ * Low-level Node HTTP(S) GET supporting optional HTTP/SOCKS proxy agent or explicit IPv4 socket.
  */
-function requestIpv4SingleHop(
-  targetUrl: URL
-): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+function requestNodeSingleHop(
+  targetUrl: URL,
+  options: {
+    agent?: http.Agent;
+    family?: 4;
+    maxBytes: number;
+    timeoutMs: number;
+    acceptBinary?: boolean;
+    allowAnyContentType?: boolean;
+    extraHeaders?: Record<string, string>;
+  }
+): Promise<{ status: number; headers: Record<string, string>; buffer: Buffer }> {
   return new Promise((resolve, reject) => {
     const isHttps = targetUrl.protocol === 'https:';
     const mod = isHttps ? https : http;
+    const reqHeaders: Record<string, string> = {
+      ...BROWSER_HEADERS,
+      ...(options.extraHeaders || {}),
+      'Accept-Encoding': options.acceptBinary ? 'identity' : 'gzip, deflate, br',
+    };
+
     const req = mod.request(
       {
         protocol: targetUrl.protocol,
@@ -193,13 +267,11 @@ function requestIpv4SingleHop(
         port: targetUrl.port || (isHttps ? 443 : 80),
         path: `${targetUrl.pathname}${targetUrl.search}`,
         method: 'GET',
-        family: 4,
+        agent: options.agent,
+        family: options.agent ? undefined : options.family,
         servername: isHttps ? targetUrl.hostname : undefined,
-        headers: {
-          ...BROWSER_HEADERS,
-          'Accept-Encoding': 'gzip, deflate, br',
-        },
-        timeout: FETCH_TIMEOUT_MS,
+        headers: reqHeaders,
+        timeout: options.timeoutMs,
       },
       (res) => {
         const status = res.statusCode || 0;
@@ -211,25 +283,32 @@ function requestIpv4SingleHop(
 
         if (status >= 300 && status < 400) {
           res.resume();
-          resolve({ status, headers, body: '' });
+          resolve({ status, headers, buffer: Buffer.alloc(0) });
           return;
         }
 
         const contentType = (headers['content-type'] || '').toLowerCase();
-        if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
+        if (
+          !options.acceptBinary &&
+          !options.allowAnyContentType &&
+          !contentType.includes('text/html') &&
+          !contentType.includes('application/xhtml')
+        ) {
           res.resume();
-          resolve({ status, headers, body: '' });
+          resolve({ status, headers, buffer: Buffer.alloc(0) });
           return;
         }
 
         const encoding = (headers['content-encoding'] || '').toLowerCase();
         let stream: NodeJS.ReadableStream = res;
-        if (encoding.includes('br')) {
-          stream = res.pipe(zlib.createBrotliDecompress());
-        } else if (encoding.includes('gzip')) {
-          stream = res.pipe(zlib.createGunzip());
-        } else if (encoding.includes('deflate')) {
-          stream = res.pipe(zlib.createInflate());
+        if (!options.acceptBinary) {
+          if (encoding.includes('br')) {
+            stream = res.pipe(zlib.createBrotliDecompress());
+          } else if (encoding.includes('gzip')) {
+            stream = res.pipe(zlib.createGunzip());
+          } else if (encoding.includes('deflate')) {
+            stream = res.pipe(zlib.createInflate());
+          }
         }
 
         const chunks: Buffer[] = [];
@@ -238,13 +317,13 @@ function requestIpv4SingleHop(
         const finish = () => {
           if (settled) return;
           settled = true;
-          resolve({ status, headers, body: Buffer.concat(chunks).toString('utf8') });
+          resolve({ status, headers, buffer: Buffer.concat(chunks) });
         };
 
         stream.on('data', (chunk: Buffer) => {
           total += chunk.byteLength;
-          if (total > MAX_BYTES) {
-            chunks.push(chunk.subarray(0, Math.max(0, chunk.byteLength - (total - MAX_BYTES))));
+          if (total > options.maxBytes) {
+            chunks.push(chunk.subarray(0, Math.max(0, chunk.byteLength - (total - options.maxBytes))));
             res.destroy();
             finish();
             return;
@@ -266,9 +345,7 @@ function requestIpv4SingleHop(
   });
 }
 
-async function fetchSingleHopWithIpv4Fallback(
-  currentUrl: URL
-): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+async function fetchSingleHopDirect(currentUrl: URL, maxBytes: number): Promise<SingleHopResult> {
   try {
     const response = await fetch(currentUrl.toString(), {
       method: 'GET',
@@ -288,7 +365,7 @@ async function fetchSingleHopWithIpv4Fallback(
         ? contentType.includes('text/html') || contentType.includes('application/xhtml')
         : false;
 
-    const body = shouldReadBody ? await readTextLimited(response) : '';
+    const body = shouldReadBody ? await readTextLimited(response, maxBytes) : '';
     if (!shouldReadBody && response.body) {
       response.body.cancel().catch(() => {});
     }
@@ -297,18 +374,73 @@ async function fetchSingleHopWithIpv4Fallback(
   } catch (primaryErr) {
     // Retry once via explicit IPv4 socket in case Docker IPv6 caused a timeout or unreachable error
     try {
-      return await requestIpv4SingleHop(currentUrl);
+      const res = await requestNodeSingleHop(currentUrl, {
+        family: 4,
+        maxBytes,
+        timeoutMs: FETCH_TIMEOUT_MS,
+      });
+      return { status: res.status, headers: res.headers, body: res.buffer.toString('utf8') };
     } catch {
       throw primaryErr;
     }
   }
 }
 
-async function safeFetchPageWithRedirects(rawUrl: string): Promise<FetchedPage> {
+async function fetchSingleHopViaProxy(
+  currentUrl: URL,
+  proxy: ParsedProxyConfig,
+  maxBytes: number
+): Promise<SingleHopResult> {
+  const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+  const res = await requestNodeSingleHop(currentUrl, {
+    agent,
+    maxBytes,
+    timeoutMs: FETCH_TIMEOUT_MS + 2500,
+  });
+  return { status: res.status, headers: res.headers, body: res.buffer.toString('utf8') };
+}
+
+async function safeFetchPageWithRedirects(
+  rawUrl: string,
+  options?: { maxBytes?: number; forceProxy?: boolean }
+): Promise<FetchedPage> {
+  const maxBytes = options?.maxBytes ?? MAX_BYTES;
+  const proxy = getParsedProxyConfig();
+  const useProxyDirectly = Boolean(proxy && (proxy.mode === 'always' || options?.forceProxy));
+
   let currentUrl = await assertSafeFetchUrl(rawUrl);
 
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    const hop = await fetchSingleHopWithIpv4Fallback(currentUrl);
+    let hop: SingleHopResult;
+
+    if (useProxyDirectly && proxy) {
+      hop = await fetchSingleHopViaProxy(currentUrl, proxy, maxBytes);
+    } else {
+      try {
+        hop = await fetchSingleHopDirect(currentUrl, maxBytes);
+        // If direct request hit a geo/bot block (403/429/451/503) and a fallback proxy is configured, retry via proxy
+        if (
+          proxy &&
+          proxy.mode === 'fallback' &&
+          (hop.status === 403 || hop.status === 429 || hop.status === 451 || hop.status === 503)
+        ) {
+          try {
+            const proxied = await fetchSingleHopViaProxy(currentUrl, proxy, maxBytes);
+            if (proxied.status > 0 && proxied.status < 400) {
+              hop = proxied;
+            }
+          } catch {
+            // Keep original direct response if proxy fallback fails
+          }
+        }
+      } catch (directErr) {
+        if (proxy && proxy.mode === 'fallback') {
+          hop = await fetchSingleHopViaProxy(currentUrl, proxy, maxBytes);
+        } else {
+          throw directErr;
+        }
+      }
+    }
 
     if (hop.status >= 300 && hop.status < 400) {
       const location = hop.headers['location'];
@@ -336,6 +468,176 @@ async function safeFetchPageWithRedirects(rawUrl: string): Promise<FetchedPage> 
   }
 
   throw new Error('Превышено максимальное число перенаправлений');
+}
+
+export async function fetchRawHtmlSafe(rawUrl: string): Promise<FetchedPage> {
+  return safeFetchPageWithRedirects(rawUrl, { maxBytes: MAX_ARCHIVE_HTML_BYTES });
+}
+
+/**
+ * Safely fetches a binary asset (e.g., an image or webfont to embed in an offline archive) with strict
+ * SSRF validation on every redirect hop, byte cap, optional Referer, and SCRAPER_PROXY_URL support.
+ */
+export async function fetchBinarySafe(
+  rawUrl: string,
+  maxBytes: number,
+  timeoutMs = 7000,
+  options?: { referer?: string; accept?: string }
+): Promise<{ buffer: Buffer; contentType: string; finalUrl: URL } | null> {
+  try {
+    const proxy = getParsedProxyConfig();
+    let currentUrl = await assertSafeFetchUrl(rawUrl);
+
+    for (let i = 0; i <= 3; i++) {
+      let res: { status: number; headers: Record<string, string>; buffer: Buffer };
+      const extraHeaders: Record<string, string> = {
+        Accept:
+          options?.accept ||
+          'image/avif,image/webp,image/apng,image/svg+xml,image/png,image/jpeg,image/gif,*/*;q=0.8',
+        'Sec-Fetch-Dest': 'image',
+        'Sec-Fetch-Mode': 'no-cors',
+        'Sec-Fetch-Site': 'cross-site',
+      };
+      if (options?.referer) {
+        extraHeaders.Referer = options.referer;
+      }
+
+      if (proxy && proxy.mode === 'always') {
+        const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+        res = await requestNodeSingleHop(currentUrl, {
+          agent,
+          maxBytes,
+          timeoutMs,
+          acceptBinary: true,
+          extraHeaders,
+        });
+      } else {
+        try {
+          res = await requestNodeSingleHop(currentUrl, {
+            family: 4,
+            maxBytes,
+            timeoutMs,
+            acceptBinary: true,
+            extraHeaders,
+          });
+        } catch (err) {
+          if (proxy && proxy.mode === 'fallback') {
+            const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+            res = await requestNodeSingleHop(currentUrl, {
+              agent,
+              maxBytes,
+              timeoutMs: timeoutMs + 2000,
+              acceptBinary: true,
+              extraHeaders,
+            });
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (res.status >= 300 && res.status < 400 && res.headers['location']) {
+        const nextUrl = new URL(res.headers['location'], currentUrl);
+        currentUrl = await assertSafeFetchUrl(nextUrl.toString());
+        continue;
+      }
+
+      if (res.status < 200 || res.status >= 300 || res.buffer.byteLength === 0) {
+        return null;
+      }
+
+      return {
+        buffer: res.buffer,
+        contentType: (res.headers['content-type'] || '').split(';')[0].trim().toLowerCase(),
+        finalUrl: currentUrl,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safely fetches a text asset (e.g., an external CSS stylesheet) with strict SSRF validation on
+ * every redirect hop, gzip/br/deflate decompression, byte cap, and optional SCRAPER_PROXY_URL support.
+ */
+export async function fetchTextAssetSafe(
+  rawUrl: string,
+  maxBytes: number,
+  timeoutMs = 7000,
+  options?: { referer?: string; accept?: string }
+): Promise<{ text: string; contentType: string; finalUrl: URL } | null> {
+  try {
+    const proxy = getParsedProxyConfig();
+    let currentUrl = await assertSafeFetchUrl(rawUrl);
+
+    for (let i = 0; i <= 3; i++) {
+      let res: { status: number; headers: Record<string, string>; buffer: Buffer };
+      const extraHeaders: Record<string, string> = {
+        Accept: options?.accept || 'text/css,*/*;q=0.1',
+        'Sec-Fetch-Dest': 'style',
+        'Sec-Fetch-Mode': 'no-cors',
+        'Sec-Fetch-Site': 'cross-site',
+      };
+      if (options?.referer) {
+        extraHeaders.Referer = options.referer;
+      }
+
+      if (proxy && proxy.mode === 'always') {
+        const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+        res = await requestNodeSingleHop(currentUrl, {
+          agent,
+          maxBytes,
+          timeoutMs,
+          allowAnyContentType: true,
+          extraHeaders,
+        });
+      } else {
+        try {
+          res = await requestNodeSingleHop(currentUrl, {
+            family: 4,
+            maxBytes,
+            timeoutMs,
+            allowAnyContentType: true,
+            extraHeaders,
+          });
+        } catch (err) {
+          if (proxy && proxy.mode === 'fallback') {
+            const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+            res = await requestNodeSingleHop(currentUrl, {
+              agent,
+              maxBytes,
+              timeoutMs: timeoutMs + 2000,
+              allowAnyContentType: true,
+              extraHeaders,
+            });
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (res.status >= 300 && res.status < 400 && res.headers['location']) {
+        const nextUrl = new URL(res.headers['location'], currentUrl);
+        currentUrl = await assertSafeFetchUrl(nextUrl.toString());
+        continue;
+      }
+
+      if (res.status < 200 || res.status >= 300 || res.buffer.byteLength === 0) {
+        return null;
+      }
+
+      return {
+        text: res.buffer.toString('utf8'),
+        contentType: (res.headers['content-type'] || '').split(';')[0].trim().toLowerCase(),
+        finalUrl: currentUrl,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 function extractBlocksFromHtml($: cheerio.CheerioAPI): ArticleBlock[] {

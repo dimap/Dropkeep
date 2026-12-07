@@ -72,7 +72,7 @@ const FILTER_TITLES: Record<SmartFilter, string> = {
   link: 'Ссылки',
   document: 'Документы',
   highlights: 'С заметками и цитатами',
-  offline: 'Офлайн PDF',
+  offline: 'Офлайн-копии',
   untagged: 'Без тегов',
   duplicates: 'Дубликаты',
   broken: 'Сломанные ссылки',
@@ -712,10 +712,10 @@ export default function App() {
         setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? updated : item)));
         setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setPdfViewerBookmark((curr) => (curr?.id === bm.id ? updated : curr));
-        showToast('Офлайн PDF-снимок сохранён');
+        showToast('Офлайн-копия сохранена');
         loadWorkspace();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Не удалось создать PDF-снимок');
+        showToast(err instanceof Error ? err.message : 'Не удалось создать офлайн-копию');
       } finally {
         setSavingPdfId(null);
       }
@@ -731,10 +731,10 @@ export default function App() {
         setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? updated : item)));
         setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setPdfViewerBookmark((curr) => (curr?.id === bm.id ? null : curr));
-        showToast('PDF-снимок удалён');
+        showToast('Офлайн-копия удалена');
         loadWorkspace();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Не удалось удалить PDF-снимок');
+        showToast(err instanceof Error ? err.message : 'Не удалось удалить офлайн-копию');
       } finally {
         setSavingPdfId(null);
       }
@@ -1459,7 +1459,7 @@ export default function App() {
                 : created.type === 'todo'
                   ? 'Список задач создан'
                   : created.snapshot_size > 0
-                    ? 'Закладка и PDF-снимок сохранены'
+                    ? 'Закладка и офлайн-копия сохранены'
                     : 'Закладка добавлена'
             );
             setInspectorMode(created.type === 'note' || created.type === 'todo' ? 'preview' : 'edit');
