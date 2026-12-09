@@ -226,6 +226,32 @@ function extractChaptersFromHtml(html: string): string[] {
   return chapters;
 }
 
+function extractChaptersFromDescription(description: string): string[] {
+  if (!description) return [];
+  const chapters: string[] = [];
+  const seen = new Set<string>();
+  const lines = description.split(/\r?\n/);
+
+  for (const rawLine of lines) {
+    if (chapters.length >= 40) break;
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = line.match(
+      /^[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*(?:[-–—:|•·]\s*)?(.{2,140})$/
+    );
+    if (!match) continue;
+    const time = match[1].trim();
+    const label = match[2].replace(/\s+/g, ' ').trim();
+    if (!label || /^https?:\/\//i.test(label)) continue;
+    const entry = `${time} — ${label}`;
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    chapters.push(entry);
+  }
+
+  return chapters.length >= 2 ? chapters : [];
+}
+
 async function fetchInnerTubePlayer(videoId: string): Promise<PlayerResponseData | null> {
   // Hardcoded safe endpoint; videoId is strictly /^[A-Za-z0-9_-]{11}$/
   const endpoint = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
@@ -672,7 +698,10 @@ export async function fetchYouTubeVideoDetails(rawUrl: string): Promise<YouTubeV
     watchExtract?.description ||
     ''
   ).trim();
-  const chapters = watchExtract?.chapters || [];
+  const chapters =
+    watchExtract?.chapters && watchExtract.chapters.length > 0
+      ? watchExtract.chapters
+      : extractChaptersFromDescription(description);
   const lengthSeconds = Number.parseInt(player?.videoDetails?.lengthSeconds || '0', 10) || 0;
   let cover = pickBestThumbnail(videoId, player?.videoDetails?.thumbnail?.thumbnails);
 

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Film,
@@ -13,6 +15,7 @@ import {
   Play,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Subtitles,
   Trash2,
@@ -22,6 +25,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type {
+  AiSummaryData,
   Bookmark,
   Collection,
   VideoDownloadJob,
@@ -34,10 +38,16 @@ import {
   formatShortDate,
   isSafeExternalHref,
 } from '../utils/icons';
+import {
+  OfflineVideoPlayer,
+  type LoadedSubtitleTrack,
+  type VideoChapterPoint,
+} from './OfflineVideoPlayer';
 
 interface YouTubeModalProps {
   bookmark: Bookmark;
   collections: Collection[];
+  aiConfigured: boolean;
   onClose: () => void;
   onUpdated: (bookmark: Bookmark) => void;
   onOpenInspector: (bookmark: Bookmark) => void;
@@ -79,9 +89,135 @@ function formatQualityBadge(q: string): string {
   return q === 'best' ? 'Макс.' : `${q}p`;
 }
 
+function parseSavedSummary(raw: string): AiSummaryData | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as Partial<AiSummaryData>;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      (parsed.tldr || (Array.isArray(parsed.bullets) && parsed.bullets.length > 0))
+    ) {
+      return {
+        tldr: typeof parsed.tldr === 'string' ? parsed.tldr : '',
+        bullets: Array.isArray(parsed.bullets) ? parsed.bullets.map(String).filter(Boolean) : [],
+        model: typeof parsed.model === 'string' ? parsed.model : undefined,
+        created_at: typeof parsed.created_at === 'string' ? parsed.created_at : undefined,
+      };
+    }
+  } catch {
+    return { tldr: trimmed, bullets: [] };
+  }
+  return null;
+}
+
+function parseTimestampToSeconds(ts: string): number | null {
+  const parts = ts.trim().split(':').map((p) => Number.parseInt(p, 10));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) {
+    const [m, s] = parts;
+    if (s >= 60) return null;
+    return m * 60 + s;
+  }
+  if (parts.length === 3) {
+    const [h, m, s] = parts;
+    if (m >= 60 || s >= 60) return null;
+    return h * 3600 + m * 60 + s;
+  }
+  return null;
+}
+
+function parseChaptersList(
+  rawChapters: string[],
+  fallbackDescription: string
+): VideoChapterPoint[] {
+  const result: VideoChapterPoint[] = [];
+  const seenSeconds = new Set<number>();
+
+  const pushEntry = (timeLabel: string, label: string) => {
+    const sec = parseTimestampToSeconds(timeLabel);
+    if (sec === null) return;
+    if (seenSeconds.has(sec)) return;
+    seenSeconds.add(sec);
+    result.push({
+      seconds: sec,
+      timeLabel,
+      label: label.replace(/^[-–—:|•·\s]+/, '').trim() || timeLabel,
+    });
+  };
+
+  if (rawChapters.length > 0) {
+    for (const line of rawChapters) {
+      const m = line.match(/^((?:\d{1,2}:)?\d{1,2}:\d{2})\s*(?:[-–—:|•·]\s*)?(.*)$/);
+      if (m) pushEntry(m[1], m[2]);
+    }
+  }
+
+  if (result.length === 0 && fallbackDescription) {
+    for (const rawLine of fallbackDescription.split(/\r?\n/)) {
+      if (result.length >= 40) break;
+      const line = rawLine.trim();
+      if (!line) continue;
+      const m = line.match(
+        /^[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*(?:[-–—:|•·]\s*)?(.{2,140})$/
+      );
+      if (m && !/^https?:\/\//i.test(m[2].trim())) {
+        pushEntry(m[1], m[2]);
+      }
+    }
+    if (result.length < 2) {
+      return [];
+    }
+  }
+
+  return result;
+}
+
+function renderTextWithTimestamps(
+  text: string,
+  onSeek: (seconds: number) => void
+): ReactNode {
+  const tokenRegex = /\b((?:\d{1,2}:)?\d{1,2}:\d{2})\b/g;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    const ts = match[1];
+    const sec = parseTimestampToSeconds(ts);
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    if (sec !== null) {
+      parts.push(
+        <button
+          key={`ts-${keyIdx++}-${match.index}`}
+          type="button"
+          onClick={() => onSeek(sec)}
+          title={`Перейти к ${ts}`}
+          className="inline font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF] hover:underline cursor-pointer"
+        >
+          {ts}
+        </button>
+      );
+    } else {
+      parts.push(ts);
+    }
+    lastIndex = match.index + ts.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
 export function YouTubeModal({
   bookmark,
   collections,
+  aiConfigured,
   onClose,
   onUpdated,
   onOpenInspector,
@@ -92,6 +228,9 @@ export function YouTubeModal({
   const safeHref = isSafeExternalHref(bookmark.url);
   const hasOfflineVideo = bookmark.video_size > 0;
 
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
   const [quality, setQuality] = useState<VideoQuality>(() => {
     const q = bookmark.video_quality;
     if (q === '360' || q === '480' || q === '720' || q === '1080' || q === 'best') return q;
@@ -101,6 +240,8 @@ export function YouTubeModal({
     hasOfflineVideo ? 'offline' : 'preview'
   );
   const [embedActive, setEmbedActive] = useState(false);
+  const [embedStartSeconds, setEmbedStartSeconds] = useState(0);
+  const [seekRequest, setSeekRequest] = useState<{ seconds: number; nonce: number } | null>(null);
 
   const [details, setDetails] = useState<YouTubeVideoDetails | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(true);
@@ -115,7 +256,11 @@ export function YouTubeModal({
 
   const [descExpanded, setDescExpanded] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [subtitleBlobUrls, setSubtitleBlobUrls] = useState<Record<string, string>>({});
+  const [loadedSubtitles, setLoadedSubtitles] = useState<LoadedSubtitleTrack[]>([]);
+
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
 
   const prevHasOfflineRef = useRef(hasOfflineVideo);
 
@@ -217,46 +362,38 @@ export function YouTubeModal({
     };
   }, [bookmark.id, isJobRunning, onDataChanged, onUpdated]);
 
-  // Fetch VTT subtitles as authenticated Blob URLs so <track> always loads reliably
+  // Fetch VTT subtitles as text for the custom centered subtitle renderer
   useEffect(() => {
     const subs = bookmark.video_subtitles || [];
     if (!hasOfflineVideo || subs.length === 0) {
-      setSubtitleBlobUrls({});
+      setLoadedSubtitles([]);
       return;
     }
 
     let cancelled = false;
-    const createdUrls: string[] = [];
 
     Promise.all(
-      subs.map(async (sub) => {
+      subs.map(async (sub): Promise<LoadedSubtitleTrack | null> => {
         try {
-          const text = await api.fetchSubtitleText(bookmark.id, sub.filename);
-          const blob = new Blob([text], { type: 'text/vtt;charset=utf-8' });
-          const objectUrl = URL.createObjectURL(blob);
-          createdUrls.push(objectUrl);
-          return [sub.filename, objectUrl] as const;
+          const vttText = await api.fetchSubtitleText(bookmark.id, sub.filename);
+          return {
+            filename: sub.filename,
+            lang: sub.lang,
+            label: sub.label,
+            isAuto: sub.isAuto,
+            vttText,
+          };
         } catch {
           return null;
         }
       })
-    ).then((entries) => {
-      if (cancelled) {
-        for (const u of createdUrls) URL.revokeObjectURL(u);
-        return;
-      }
-      const next: Record<string, string> = {};
-      for (const entry of entries) {
-        if (entry) next[entry[0]] = entry[1];
-      }
-      setSubtitleBlobUrls(next);
+    ).then((items) => {
+      if (cancelled) return;
+      setLoadedSubtitles(items.filter((x): x is LoadedSubtitleTrack => Boolean(x)));
     });
 
     return () => {
       cancelled = true;
-      for (const u of createdUrls) {
-        URL.revokeObjectURL(u);
-      }
     };
   }, [bookmark.id, hasOfflineVideo, bookmark.video_downloaded_at, bookmark.video_subtitles]);
 
@@ -291,9 +428,49 @@ export function YouTubeModal({
     return '';
   }, [details?.description, bookmark.excerpt, bookmark.reader_content]);
 
+  const parsedChapters = useMemo(
+    () => parseChaptersList(details?.chapters || [], descriptionText),
+    [details?.chapters, descriptionText]
+  );
+
+  const savedSummary = useMemo(() => parseSavedSummary(bookmark.ai_summary), [bookmark.ai_summary]);
+
   const authorName = details?.author || '';
   const durationLabel = details?.lengthSeconds ? formatDuration(details.lengthSeconds) : '';
-  const shouldClampDescription = descriptionText.length > 260 || descriptionText.split('\n').length > 4;
+  const shouldClampDescription =
+    descriptionText.length > 260 || descriptionText.split('\n').length > 4;
+
+  const handleSeekTo = useCallback(
+    (seconds: number) => {
+      const target = Math.max(0, seconds);
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (hasOfflineVideo && playerMode === 'offline') {
+        setSeekRequest({ seconds: target, nonce: Date.now() });
+        return;
+      }
+
+      if (!videoId) return;
+      if (!embedActive) {
+        setEmbedStartSeconds(Math.floor(target));
+        setEmbedActive(true);
+        return;
+      }
+
+      const win = iframeRef.current?.contentWindow;
+      if (win) {
+        win.postMessage(
+          JSON.stringify({ event: 'command', func: 'seekTo', args: [target, true] }),
+          'https://www.youtube-nocookie.com'
+        );
+        win.postMessage(
+          JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+          'https://www.youtube-nocookie.com'
+        );
+      }
+    },
+    [hasOfflineVideo, playerMode, videoId, embedActive]
+  );
 
   const handleToggleFavorite = async () => {
     try {
@@ -348,30 +525,85 @@ export function YouTubeModal({
     }
   };
 
-  const defaultSubtitleIndex = useMemo(() => {
-    const subs = bookmark.video_subtitles || [];
-    const officialIdx = subs.findIndex((s) => !s.isAuto);
-    return officialIdx >= 0 ? officialIdx : 0;
-  }, [bookmark.video_subtitles]);
+  const handleGenerateSummary = async () => {
+    setSummaryBusy(true);
+    setSummaryError('');
+    try {
+      const res = await api.generateBookmarkSummary(bookmark.id);
+      onUpdated(res.bookmark);
+      onDataChanged();
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : 'Не удалось создать краткую выжимку');
+    } finally {
+      setSummaryBusy(false);
+    }
+  };
+
+  const handleDeleteSummary = async () => {
+    setSummaryBusy(true);
+    setSummaryError('');
+    try {
+      const updated = await api.deleteBookmarkSummary(bookmark.id);
+      onUpdated(updated);
+      onDataChanged();
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : 'Не удалось удалить выжимку');
+    } finally {
+      setSummaryBusy(false);
+    }
+  };
+
+  const handleCopySummary = () => {
+    if (!savedSummary) return;
+    const lines: string[] = [];
+    if (savedSummary.tldr) lines.push(savedSummary.tldr);
+    if (savedSummary.bullets.length > 0) {
+      lines.push(...savedSummary.bullets.map((b) => `• ${b}`));
+    }
+    navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
+    setSummaryCopied(true);
+    setTimeout(() => setSummaryCopied(false), 1500);
+  };
 
   const videoSrc = `/api/bookmarks/${encodeURIComponent(bookmark.id)}/video?v=${encodeURIComponent(
     bookmark.video_downloaded_at || String(bookmark.video_size || 1)
   )}`;
 
+  const embedSrc = useMemo(() => {
+    if (!videoId) return '';
+    const params = new URLSearchParams({
+      autoplay: '1',
+      rel: '0',
+      playsinline: '1',
+      enablejsapi: '1',
+      hl: 'ru',
+    });
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      params.set('origin', window.location.origin);
+    }
+    if (embedStartSeconds > 0) {
+      params.set('start', String(embedStartSeconds));
+    }
+    return `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
+  }, [videoId, embedStartSeconds]);
+
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-40 flex justify-end sm:items-center sm:justify-center sm:bg-black/55 sm:backdrop-blur-[2px] sm:p-5"
-    >
+    <div className="fixed inset-0 z-40 flex justify-end sm:items-center sm:justify-center sm:p-5">
+      {/* Separate backdrop element so backdrop-blur does not interfere with video/iframe compositing */}
+      <div
+        onClick={onClose}
+        className="fixed inset-0 bg-black/55 sm:backdrop-blur-[2px]"
+      />
+
       <div
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={bookmark.title}
-        className="w-full h-full sm:w-[94vw] sm:max-w-[900px] sm:h-auto sm:max-h-[92vh] flex flex-col bg-white dark:bg-[#1E1F23] sm:rounded-2xl border-0 sm:border border-[#E6E8EC] dark:border-[#34373E] shadow-2xl overflow-hidden"
+        className="relative z-10 w-full h-full sm:w-[94vw] sm:max-w-[900px] sm:h-auto sm:max-h-[92vh] flex flex-col bg-white dark:bg-[#1E1F23] sm:rounded-2xl border-0 sm:border border-[#E6E8EC] dark:border-[#34373E] shadow-2xl overflow-hidden"
       >
         {/* Top Modal Header */}
-        <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 border-b border-[#E6E8EC] dark:border-[#2B2D32] shrink-0 bg-white dark:bg-[#1E1F23]">
+        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2 border-b border-[#E6E8EC] dark:border-[#2B2D32] shrink-0 bg-white dark:bg-[#1E1F23]">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-7 h-7 rounded-lg bg-[#FEE2E2] dark:bg-[#3B181A] text-[#DC2626] dark:text-[#F87171] flex items-center justify-center shrink-0">
               <Youtube className="w-4 h-4" />
@@ -387,20 +619,21 @@ export function YouTubeModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
             {hasOfflineVideo && videoId && (
               <button
                 type="button"
                 onClick={() => {
                   if (playerMode === 'offline') {
                     setPlayerMode('preview');
+                    setEmbedStartSeconds(0);
                     setEmbedActive(true);
                   } else {
                     setPlayerMode('offline');
                     setEmbedActive(false);
                   }
                 }}
-                className="h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 bg-[#F4F5F7] dark:bg-[#2A2C31] hover:bg-[#E7E9EE] dark:hover:bg-[#34373E] text-[#181A1F] dark:text-[#F1F3F5] transition-colors cursor-pointer"
+                className="h-8 px-2 sm:px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 bg-[#F4F5F7] dark:bg-[#2A2C31] hover:bg-[#E7E9EE] dark:hover:bg-[#34373E] text-[#181A1F] dark:text-[#F1F3F5] transition-colors cursor-pointer"
                 title={
                   playerMode === 'offline'
                     ? 'Переключиться на онлайн-плеер YouTube'
@@ -427,7 +660,7 @@ export function YouTubeModal({
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Открыть на YouTube"
-                className="h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors"
+                className="h-8 px-2 sm:px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">YouTube</span>
@@ -438,7 +671,7 @@ export function YouTubeModal({
               type="button"
               onClick={() => onOpenInspector(bookmark)}
               title="Редактировать свойства и теги"
-              className="h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
+              className="h-8 px-2 sm:px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Свойства</span>
@@ -470,71 +703,63 @@ export function YouTubeModal({
         </div>
 
         {/* Scrollable YouTube Watch Body */}
-        <div className="flex-1 overflow-y-auto">
-          {/* Center 16:9 Stage (Offline MP4 Player / Cover Preview / YouTube Embed) */}
-          <div className="w-full bg-black aspect-video relative overflow-hidden">
+        <div ref={scrollBodyRef} className="flex-1 overflow-y-auto overflow-x-hidden">
+          {/* Center 16:9 Stage (Custom Offline Player Wrapper / Cover Preview / YouTube Embed) */}
+          <div className="w-full bg-black aspect-video relative overflow-hidden shrink-0">
             {hasOfflineVideo && playerMode === 'offline' ? (
-              <video
+              <OfflineVideoPlayer
                 key={`${bookmark.id}-${bookmark.video_downloaded_at || 'offline'}`}
-                controls
-                playsInline
-                preload="metadata"
-                poster={posterUrl || undefined}
                 src={videoSrc}
-                className="w-full h-full object-contain bg-black"
-              >
-                {(bookmark.video_subtitles || []).map((sub, idx) => {
-                  const blobUrl = subtitleBlobUrls[sub.filename];
-                  if (!blobUrl) return null;
-                  return (
-                    <track
-                      key={sub.filename}
-                      kind="subtitles"
-                      src={blobUrl}
-                      srcLang={sub.lang}
-                      label={sub.isAuto ? `${sub.label} (авто)` : sub.label}
-                      default={idx === defaultSubtitleIndex}
-                    />
-                  );
-                })}
-              </video>
+                poster={posterUrl || undefined}
+                subtitles={loadedSubtitles}
+                chapters={parsedChapters}
+                seekRequest={seekRequest}
+              />
             ) : embedActive && videoId ? (
               <iframe
-                src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`}
+                ref={iframeRef}
+                src={embedSrc}
                 title={bookmark.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
-                className="w-full h-full border-0"
+                className="absolute inset-0 w-full h-full border-0"
               />
             ) : (
-              <div className="w-full h-full relative flex items-center justify-center bg-[#0F1115]">
+              <div className="relative w-full h-full bg-[#0F1115]">
                 {posterUrl ? (
                   <img
                     src={posterUrl}
                     alt={bookmark.title}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                 ) : (
-                  <Youtube className="w-16 h-16 text-white/30" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <Youtube className="w-16 h-16 text-white/30" />
+                  </div>
                 )}
 
                 <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent pointer-events-none" />
 
                 {videoId && (
-                  <button
-                    type="button"
-                    onClick={() => setEmbedActive(true)}
-                    aria-label="Воспроизвести видео"
-                    className="relative z-10 w-16 h-11 sm:w-[72px] sm:h-[50px] rounded-2xl bg-[#FF0000]/92 hover:bg-[#FF0000] text-white flex items-center justify-center shadow-2xl transition-transform hover:scale-105 cursor-pointer"
-                  >
-                    <Play className="w-7 h-7 fill-white ml-0.5" />
-                  </button>
+                  <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmbedStartSeconds(0);
+                        setEmbedActive(true);
+                      }}
+                      aria-label="Воспроизвести видео"
+                      className="pointer-events-auto w-16 h-11 sm:w-[74px] sm:h-[52px] rounded-2xl bg-[#FF0000]/92 hover:bg-[#FF0000] text-white flex items-center justify-center shadow-2xl transition-transform hover:scale-105 cursor-pointer"
+                    >
+                      <Play className="w-7 h-7 fill-white ml-0.5" />
+                    </button>
+                  </div>
                 )}
 
                 {durationLabel && (
-                  <span className="absolute bottom-3 right-3 px-2 py-0.5 rounded bg-black/80 text-white text-[12px] font-medium tabular-nums">
+                  <span className="absolute bottom-3 right-3 z-10 px-2 py-0.5 rounded bg-black/80 text-white text-[12px] font-medium tabular-nums pointer-events-none">
                     {durationLabel}
                   </span>
                 )}
@@ -543,15 +768,15 @@ export function YouTubeModal({
           </div>
 
           {/* Below-Player Content (YouTube Watch Layout) */}
-          <div className="px-4 sm:px-6 py-4 space-y-4">
+          <div className="px-3.5 sm:px-6 py-4 space-y-4">
             {/* Title + Channel + Meta */}
             <div className="space-y-2.5">
-              <h2 className="text-[17px] sm:text-[19px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] leading-snug break-words">
+              <h2 className="text-[16.5px] sm:text-[19px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] leading-snug break-words">
                 {bookmark.title}
               </h2>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
                   <span className="inline-flex items-center gap-1.5 font-medium text-[#181A1F] dark:text-[#E5E7EB]">
                     <span className="w-7 h-7 rounded-full bg-[#F1F3F6] dark:bg-[#2A2C31] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] shrink-0">
                       <User className="w-3.5 h-3.5" />
@@ -601,14 +826,14 @@ export function YouTubeModal({
               </div>
             </div>
 
-            {/* Offline Save / yt-dlp Quality & Subtitles Controls */}
-            <div className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 min-w-0">
+            {/* Offline Save / yt-dlp Quality & Subtitles Controls (Mobile-responsive) */}
+            <div className="p-3 sm:p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start sm:items-center gap-2 min-w-0">
                   {hasOfflineVideo ? (
-                    <CheckCircle2 className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80] shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80] shrink-0 mt-0.5 sm:mt-0" />
                   ) : (
-                    <Film className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
+                    <Film className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0 mt-0.5 sm:mt-0" />
                   )}
                   <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex flex-wrap items-center gap-1.5">
@@ -630,15 +855,15 @@ export function YouTubeModal({
                 </div>
 
                 {/* Quality Selector + Download via yt-dlp */}
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <label className="inline-flex items-center gap-1.5 text-[12px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    <span>Качество:</span>
+                <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[12px] text-[#5F6672] dark:text-[#A1A7B3] flex-1 sm:flex-initial min-w-[145px]">
+                    <span className="shrink-0">Качество:</span>
                     <select
                       aria-label="Качество видео"
                       value={quality}
                       disabled={isJobRunning || startingDownload}
                       onChange={(e) => setQuality(e.target.value as VideoQuality)}
-                      className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] text-[12.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] focus:outline-none focus:border-[#0B72E7] disabled:opacity-60"
+                      className="w-full sm:w-auto h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] text-[12.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] focus:outline-none focus:border-[#0B72E7] disabled:opacity-60"
                     >
                       {QUALITY_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -652,7 +877,7 @@ export function YouTubeModal({
                     type="button"
                     disabled={isJobRunning || startingDownload || ytAvailable === false}
                     onClick={handleStartDownload}
-                    className="h-8 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-55 cursor-pointer"
+                    className="flex-1 sm:flex-initial justify-center h-9 sm:h-8 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-55 cursor-pointer whitespace-nowrap"
                   >
                     {isJobRunning || startingDownload ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -671,13 +896,13 @@ export function YouTubeModal({
                   </button>
 
                   {hasOfflineVideo && (
-                    <>
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={downloadingFile}
                         onClick={handleDownloadMp4ToDevice}
                         title="Скачать MP4-файл на устройство"
-                        className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                        className="h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
                       >
                         {downloadingFile ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -693,7 +918,7 @@ export function YouTubeModal({
                         onClick={handleDeleteVideo}
                         title="Удалить сохранённое видео с сервера"
                         aria-label="Удалить сохранённое видео"
-                        className="w-8 h-8 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] hover:border-red-500 text-[#5F6672] hover:text-red-600 dark:text-[#A1A7B3] dark:hover:text-red-400 inline-flex items-center justify-center disabled:opacity-60 cursor-pointer"
+                        className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] hover:border-red-500 text-[#5F6672] hover:text-red-600 dark:text-[#A1A7B3] dark:hover:text-red-400 inline-flex items-center justify-center disabled:opacity-60 cursor-pointer"
                       >
                         {deletingVideo ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -701,7 +926,7 @@ export function YouTubeModal({
                           <Trash2 className="w-3.5 h-3.5" />
                         )}
                       </button>
-                    </>
+                    </div>
                   )}
                 </div>
               </div>
@@ -709,9 +934,11 @@ export function YouTubeModal({
               {/* Active yt-dlp Progress Bar */}
               {isJobRunning && job && (
                 <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between text-[12px] text-[#374151] dark:text-[#D1D5DB]">
-                    <span>{job.message || STAGE_LABELS[job.stage] || 'Обработка...'}</span>
-                    <span className="tabular-nums font-medium">
+                  <div className="flex items-center justify-between gap-2 text-[12px] text-[#374151] dark:text-[#D1D5DB]">
+                    <span className="truncate">
+                      {job.message || STAGE_LABELS[job.stage] || 'Обработка...'}
+                    </span>
+                    <span className="tabular-nums font-medium shrink-0">
                       {job.progress}%
                       {job.speed ? ` · ${job.speed}` : ''}
                       {job.eta ? ` · остал. ${job.eta}` : ''}
@@ -764,6 +991,102 @@ export function YouTubeModal({
               )}
             </div>
 
+            {/* Saved AI TL;DR Card (from bookmark properties) */}
+            {(savedSummary || aiConfigured) && (
+              <section className="p-3.5 rounded-xl bg-[#F5F9FF] dark:bg-[#192334] border border-[#DCE8FB] dark:border-[#263854] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                    <Sparkles className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
+                    <span>Краткая выжимка (TL;DR)</span>
+                    {savedSummary?.model && (
+                      <span className="text-[11px] font-normal text-[#7A828F] dark:text-[#8E96A4]">
+                        · {savedSummary.model}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {savedSummary && (
+                      <button
+                        type="button"
+                        onClick={handleCopySummary}
+                        className="h-7 px-2 rounded-md bg-white/80 dark:bg-[#222E42] border border-[#DCE8FB] dark:border-[#304566] text-[11.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:text-[#0B72E7] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {summaryCopied ? (
+                          <Check className="w-3 h-3 text-[#16A34A]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{summaryCopied ? 'Скопировано' : 'Копировать'}</span>
+                      </button>
+                    )}
+
+                    {aiConfigured && (
+                      <button
+                        type="button"
+                        disabled={summaryBusy}
+                        onClick={handleGenerateSummary}
+                        className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-55 cursor-pointer"
+                      >
+                        {summaryBusy ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : savedSummary ? (
+                          <RefreshCw className="w-3 h-3" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>
+                          {summaryBusy
+                            ? 'Генерация...'
+                            : savedSummary
+                              ? 'Обновить'
+                              : 'Создать TL;DR'}
+                        </span>
+                      </button>
+                    )}
+
+                    {aiConfigured && savedSummary && (
+                      <button
+                        type="button"
+                        disabled={summaryBusy}
+                        onClick={handleDeleteSummary}
+                        title="Удалить выжимку"
+                        aria-label="Удалить выжимку"
+                        className="w-7 h-7 rounded-md text-[#7A828F] hover:text-red-500 flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {summaryError && (
+                  <div className="text-[12px] text-red-600 dark:text-red-400">{summaryError}</div>
+                )}
+
+                {savedSummary ? (
+                  <div className="space-y-2">
+                    {savedSummary.tldr && (
+                      <p className="text-[13.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] leading-relaxed">
+                        {savedSummary.tldr}
+                      </p>
+                    )}
+                    {savedSummary.bullets.length > 0 && (
+                      <ul className="space-y-1 text-[13px] text-[#2C313A] dark:text-[#D3D7DF] leading-relaxed list-disc pl-5">
+                        {savedSummary.bullets.map((bullet, idx) => (
+                          <li key={idx}>{renderTextWithTimestamps(bullet, handleSeekTo)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
+                    Выжимка ещё не создана — нажмите «Создать TL;DR», чтобы получить главные тезисы ролика.
+                  </p>
+                )}
+              </section>
+            )}
+
             {/* Personal User Note (if any) */}
             {bookmark.note && (
               <div className="p-3.5 rounded-xl bg-[#FEFCE8] dark:bg-[#2F2B1A] border border-[#FDE68A]/70 dark:border-[#6B5B1E]/50 space-y-1">
@@ -771,12 +1094,12 @@ export function YouTubeModal({
                   Личная заметка
                 </div>
                 <p className="text-[13.5px] text-[#374151] dark:text-[#E5E7EB] whitespace-pre-wrap leading-relaxed">
-                  {bookmark.note}
+                  {renderTextWithTimestamps(bookmark.note, handleSeekTo)}
                 </p>
               </div>
             )}
 
-            {/* Official YouTube-style Collapsible Description Box */}
+            {/* Official YouTube-style Collapsible Description Box + Clickable Chapters & Timestamps */}
             <div className="p-3.5 sm:p-4 rounded-xl bg-[#F4F5F7] dark:bg-[#26282C] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
@@ -797,7 +1120,7 @@ export function YouTubeModal({
                       !descExpanded && shouldClampDescription ? 'line-clamp-4' : ''
                     }`}
                   >
-                    {descriptionText}
+                    {renderTextWithTimestamps(descriptionText, handleSeekTo)}
                   </div>
                   {shouldClampDescription && (
                     <button
@@ -817,16 +1140,26 @@ export function YouTubeModal({
                 )
               )}
 
-              {details && details.chapters.length > 0 && (
-                <div className="pt-2 border-t border-black/8 dark:border-white/10 space-y-1.5">
+              {parsedChapters.length > 0 && (
+                <div className="pt-2.5 border-t border-black/8 dark:border-white/10 space-y-2">
                   <div className="text-[12px] font-semibold text-[#374151] dark:text-[#D1D5DB]">
-                    Эпизоды ({details.chapters.length})
+                    Эпизоды ({parsedChapters.length}) — нажмите для перехода
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[12.5px] text-[#4B5563] dark:text-[#C4C9D4]">
-                    {details.chapters.map((ch, idx) => (
-                      <div key={`${idx}-${ch}`} className="truncate">
-                        {ch}
-                      </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {parsedChapters.map((ch, idx) => (
+                      <button
+                        key={`${idx}-${ch.seconds}`}
+                        type="button"
+                        onClick={() => handleSeekTo(ch.seconds)}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-[#1E1F23]/80 hover:bg-white dark:hover:bg-[#1E1F23] border border-black/6 dark:border-white/8 hover:border-[#0B72E7]/50 text-left transition-colors cursor-pointer min-w-0"
+                      >
+                        <span className="px-1.5 py-0.5 rounded bg-[#E8F1FD] dark:bg-[#192B44] text-[#0B72E7] dark:text-[#58A6FF] text-[11.5px] font-semibold tabular-nums shrink-0">
+                          {ch.timeLabel}
+                        </span>
+                        <span className="text-[12.5px] text-[#2C313A] dark:text-[#D3D7DF] truncate">
+                          {ch.label}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 </div>

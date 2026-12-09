@@ -1461,6 +1461,7 @@ export default function App() {
         <YouTubeModal
           bookmark={youtubeModalBookmark}
           collections={collections}
+          aiConfigured={aiConfigured}
           onClose={() => setYoutubeModalBookmark(null)}
           onUpdated={(updated) => {
             setYoutubeModalBookmark(updated);
