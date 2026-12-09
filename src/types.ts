@@ -49,6 +49,7 @@ export type SmartFilter =
   | 'todo'
   | 'article'
   | 'video'
+  | 'youtube'
   | 'image'
   | 'link'
   | 'document'
@@ -99,6 +100,42 @@ export interface Highlight {
   created_at: string;
 }
 
+export type VideoQuality = '360' | '480' | '720' | '1080' | 'best';
+
+export interface VideoSubtitleTrack {
+  lang: string;
+  label: string;
+  isAuto: boolean;
+  filename: string;
+}
+
+export interface VideoDownloadJob {
+  bookmarkId: string;
+  status: 'running' | 'completed' | 'error';
+  stage: 'probe' | 'downloading' | 'merging' | 'subtitles' | 'done' | 'error';
+  quality: VideoQuality;
+  progress: number;
+  speed?: string;
+  eta?: string;
+  message?: string;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+}
+
+export interface YouTubeVideoDetails {
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  lengthSeconds: number;
+  description: string;
+  chapters: string[];
+  transcript: string;
+  transcriptLang: string;
+  cover: string;
+}
+
 export interface Bookmark {
   id: string;
   url: string;
@@ -118,6 +155,10 @@ export interface Bookmark {
   ai_summary: string;
   snapshot_size: number;
   snapshot_created_at: string | null;
+  video_size: number;
+  video_quality: string;
+  video_downloaded_at: string | null;
+  video_subtitles: VideoSubtitleTrack[];
   link_status: LinkOverallStatus;
   link_check: string;
   created_at: string;
@@ -140,6 +181,7 @@ export interface SmartStats {
   todos: number;
   articles: number;
   videos: number;
+  youtube: number;
   images: number;
   links: number;
   documents: number;
@@ -151,6 +193,8 @@ export interface SmartStats {
   offline: number;
   dbSizeBytes: number;
   snapshotsSizeBytes: number;
+  videosSizeBytes?: number;
+  ytDlpAvailable?: boolean;
   pdfEngine?: 'chromium' | 'builtin';
   pdfEngineStatus?: 'chromium' | 'chromium_unreachable' | 'builtin';
   scraperProxy?: {

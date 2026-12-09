@@ -18,7 +18,10 @@ import type {
   ScrapedMetadata,
   SortMode,
   TodoItem,
+  VideoDownloadJob,
+  VideoQuality,
   WorkspaceData,
+  YouTubeVideoDetails,
 } from './types';
 
 // Keep session token strictly in memory (never in localStorage/sessionStorage)
@@ -271,6 +274,75 @@ export const api = {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  },
+
+  // YouTube & Offline Video Downloads (yt-dlp)
+  getYouTubeDetails: (id: string) =>
+    apiFetch<{ details: YouTubeVideoDetails | null; bookmark: Bookmark }>(
+      `/api/bookmarks/${encodeURIComponent(id)}/youtube-details`
+    ),
+  getYouTubeStatus: (id: string) =>
+    apiFetch<{ available: boolean; version: string; job: VideoDownloadJob | null; bookmark: Bookmark }>(
+      `/api/bookmarks/${encodeURIComponent(id)}/youtube-status`
+    ),
+  startYouTubeDownload: (id: string, quality: VideoQuality) =>
+    apiFetch<{ job: VideoDownloadJob }>(`/api/bookmarks/${encodeURIComponent(id)}/youtube-download`, {
+      method: 'POST',
+      body: JSON.stringify({ quality }),
+    }),
+  deleteDownloadedVideo: (id: string) =>
+    apiFetch<Bookmark>(`/api/bookmarks/${encodeURIComponent(id)}/video`, {
+      method: 'DELETE',
+    }),
+  fetchSubtitleText: async (id: string, filename: string): Promise<string> => {
+    const headers = new Headers({ 'X-Requested-With': 'dropkeep' });
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const res = await fetch(
+      `/api/bookmarks/${encodeURIComponent(id)}/subtitles/${encodeURIComponent(filename)}`,
+      {
+        headers,
+        credentials: 'include',
+      }
+    );
+    if (!res.ok) {
+      throw new Error('Не удалось загрузить субтитры');
+    }
+    return await res.text();
+  },
+  downloadSavedVideo: async (id: string, title: string): Promise<void> => {
+    const headers = new Headers({ 'X-Requested-With': 'dropkeep' });
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const res = await fetch(`/api/bookmarks/${encodeURIComponent(id)}/video?download=1`, {
+      headers,
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      throw new Error('Не удалось скачать сохранённое видео');
+    }
+    const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+    const ext = contentType.includes('webm')
+      ? 'webm'
+      : contentType.includes('matroska')
+        ? 'mkv'
+        : 'mp4';
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName =
+      title
+        .replace(/[^\p{L}\p{N}\s_-]+/gu, '')
+        .trim()
+        .slice(0, 80) || 'dropkeep-video';
+    a.download = `${safeName}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   deleteBookmark: (id: string, permanent = false) =>
     apiFetch<{ deleted?: boolean }>(`/api/bookmarks/${encodeURIComponent(id)}${permanent ? '?permanent=true' : ''}`, {

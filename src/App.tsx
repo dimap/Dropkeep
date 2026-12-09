@@ -12,6 +12,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { SORT_LABELS, TopBar } from './components/TopBar';
 import { ViewSettingsMenu } from './components/ViewSettingsMenu';
+import { YouTubeModal } from './components/YouTubeModal';
 import type {
   AppPreferences,
   AuthStatus,
@@ -26,6 +27,7 @@ import type {
   TodoItem,
   ViewMode,
 } from './types';
+import { isYouTubeUrl } from './utils/icons';
 import { loadPreferences, savePreferences } from './utils/preferences';
 
 const DEFAULT_DISPLAY_FIELDS: DisplayFields = {
@@ -45,6 +47,7 @@ const EMPTY_STATS: SmartStats = {
   trash: 0,
   articles: 0,
   videos: 0,
+  youtube: 0,
   images: 0,
   links: 0,
   documents: 0,
@@ -58,6 +61,8 @@ const EMPTY_STATS: SmartStats = {
   offline: 0,
   dbSizeBytes: 0,
   snapshotsSizeBytes: 0,
+  videosSizeBytes: 0,
+  ytDlpAvailable: false,
   dbPath: '',
   pdfEngine: 'builtin',
 };
@@ -68,6 +73,7 @@ const FILTER_TITLES: Record<SmartFilter, string> = {
   todo: 'Списки задач',
   article: 'Статьи',
   video: 'Видео',
+  youtube: 'Видео YouTube',
   image: 'Изображения',
   link: 'Ссылки',
   document: 'Документы',
@@ -348,6 +354,7 @@ export default function App() {
   const [bulkRefreshProgress, setBulkRefreshProgress] = useState<BulkRefreshProgress | null>(null);
   const bulkRefreshCancelRef = useRef(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [youtubeModalBookmark, setYoutubeModalBookmark] = useState<Bookmark | null>(null);
 
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -494,6 +501,7 @@ export default function App() {
       setBookmarks(items);
       setSelectedIds([]);
       setActiveBookmark((curr) => (curr ? items.find((b) => b.id === curr.id) || null : null));
+      setYoutubeModalBookmark((curr) => (curr ? items.find((b) => b.id === curr.id) || curr : null));
     } catch (err) {
       if ((err as { status?: number }).status === 401) {
         setAuthStatus((prev) => (prev ? { ...prev, authenticated: false } : prev));
@@ -609,6 +617,8 @@ export default function App() {
           setConfirmState(null);
         } else if (pdfViewerBookmark) {
           setPdfViewerBookmark(null);
+        } else if (youtubeModalBookmark) {
+          setYoutubeModalBookmark(null);
         } else if (addModalOpen) {
           setAddModalOpen(false);
           setAddModalDraft(null);
@@ -638,6 +648,7 @@ export default function App() {
   }, [
     confirmState,
     pdfViewerBookmark,
+    youtubeModalBookmark,
     addModalOpen,
     collectionModalState.open,
     settingsModalOpen,
@@ -681,6 +692,7 @@ export default function App() {
       const updated = await api.updateBookmark(bm.id, { is_favorite: !bm.is_favorite });
       setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? updated : item)));
       setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
+      setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? updated : curr));
       loadWorkspace();
     },
     [loadWorkspace]
@@ -746,6 +758,7 @@ export default function App() {
     async (bm: Bookmark) => {
       await api.deleteBookmark(bm.id, false);
       setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
+      setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
       showToast('Перемещено в корзину');
       refreshAll();
     },
@@ -756,6 +769,7 @@ export default function App() {
     async (bm: Bookmark) => {
       await api.updateBookmark(bm.id, { is_trashed: false });
       setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
+      setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
       showToast('Закладка восстановлена');
       refreshAll();
     },
@@ -767,6 +781,7 @@ export default function App() {
       const runDelete = async () => {
         await api.deleteBookmark(bm.id, true);
         setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
+        setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
         showToast('Закладка удалена');
         await refreshAll();
       };
@@ -836,11 +851,17 @@ export default function App() {
   );
 
   const handleSelectBookmark = useCallback((bm: Bookmark) => {
+    if (isYouTubeUrl(bm.url)) {
+      setActiveBookmark(null);
+      setYoutubeModalBookmark(bm);
+      return;
+    }
     setActiveBookmark(bm);
     setInspectorMode(bm.type === 'note' || bm.type === 'todo' ? 'preview' : 'edit');
   }, []);
 
   const handleEditBookmark = useCallback((bm: Bookmark) => {
+    setYoutubeModalBookmark(null);
     setActiveBookmark(bm);
     setInspectorMode('edit');
   }, []);
@@ -1416,17 +1437,41 @@ export default function App() {
           onClose={() => setActiveBookmark(null)}
           onUpdated={(updated) => {
             setActiveBookmark(updated);
+            setYoutubeModalBookmark((curr) => (curr?.id === updated.id ? updated : curr));
             setBookmarks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
             loadWorkspace();
           }}
           onUpdateTodoItems={handleUpdateTodoItems}
           onClickTag={handleSelectTag}
           onOpenPdf={(bm) => setPdfViewerBookmark(bm)}
+          onOpenYouTube={(bm) => {
+            setActiveBookmark(null);
+            setYoutubeModalBookmark(bm);
+          }}
           onSaveOfflinePdf={handleSaveOfflinePdf}
           onDeleteOfflinePdf={handleDeleteOfflinePdf}
           onTrash={handleTrashBookmark}
           onRestore={handleRestoreBookmark}
           onDeletePermanent={handleDeletePermanent}
+        />
+      )}
+
+      {/* YouTube Player & yt-dlp Download Popup Modal */}
+      {youtubeModalBookmark && (
+        <YouTubeModal
+          bookmark={youtubeModalBookmark}
+          collections={collections}
+          onClose={() => setYoutubeModalBookmark(null)}
+          onUpdated={(updated) => {
+            setYoutubeModalBookmark(updated);
+            setBookmarks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+          }}
+          onOpenInspector={(bm) => {
+            setYoutubeModalBookmark(null);
+            handleEditBookmark(bm);
+          }}
+          onClickTag={handleSelectTag}
+          onDataChanged={loadWorkspace}
         />
       )}
 

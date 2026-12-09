@@ -91,6 +91,12 @@ export function getScraperProxyInfo(): ScraperProxyInfo {
   return { configured: true, mode: cfg.mode, protocol: cfg.protocol };
 }
 
+export function getInternalScraperProxyConfig(): { url: string; mode: 'fallback' | 'always' } | null {
+  const cfg = getParsedProxyConfig();
+  if (!cfg) return null;
+  return { url: cfg.rawUrl, mode: cfg.mode };
+}
+
 function createProxyAgent(proxyUrl: string, protocol: string): http.Agent {
   if (protocol.startsWith('socks')) {
     return new SocksProxyAgent(proxyUrl);

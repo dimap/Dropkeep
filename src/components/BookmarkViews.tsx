@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileCheck2,
   FileDown,
+  Film,
   FolderInput,
   Globe,
   Highlighter,
@@ -35,7 +36,7 @@ import type {
   TodoItem,
   ViewMode,
 } from '../types';
-import { formatShortDate, getBookmarkTypeMeta, isSafeExternalHref } from '../utils/icons';
+import { formatBytes, formatShortDate, getBookmarkTypeMeta, isSafeExternalHref, isYouTubeUrl } from '../utils/icons';
 import {
   formatTodoItemsForAi,
   getCardColorOption,
@@ -201,9 +202,10 @@ const BookmarkItem = memo(function BookmarkItem({
   const isNote = bm.type === 'note';
   const isTodo = bm.type === 'todo';
   const isLocalItem = isNote || isTodo;
+  const isYouTube = !isLocalItem && isYouTubeUrl(bm.url);
   const hasNoteImage = isNote && Boolean(bm.cover);
   const safeHref = !isLocalItem && isSafeExternalHref(bm.url);
-  const canOpenDirectly = !isLocalItem && !isTrash && safeHref && clickAction !== 'inspector';
+  const canOpenDirectly = !isLocalItem && !isYouTube && !isTrash && safeHref && clickAction !== 'inspector';
   const linkTarget = clickAction === 'same_tab' ? undefined : '_blank';
   const formattedDate = formatShortDate(bm.created_at);
   const { icon: TypeIcon, label: typeLabel } = getBookmarkTypeMeta(bm.type);
@@ -752,6 +754,30 @@ const BookmarkItem = memo(function BookmarkItem({
                 </button>
               </>
             )}
+            {!isLocalItem && bm.video_size > 0 && (
+              <>
+                {sep()}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectBookmark(bm);
+                  }}
+                  title={`Скачанное видео (${formatBytes(bm.video_size)})`}
+                  className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[#16A34A] dark:text-[#4ADE80] hover:underline font-medium whitespace-nowrap"
+                >
+                  <Film className="w-3 h-3 shrink-0" />
+                  <span>
+                    Офлайн ·{' '}
+                    {bm.video_quality
+                      ? bm.video_quality === 'best'
+                        ? 'Макс.'
+                        : `${bm.video_quality}p`
+                      : formatBytes(bm.video_size)}
+                  </span>
+                </button>
+              </>
+            )}
             {!isLocalItem && bm.link_status === 'broken' && (
               <>
                 {sep()}
@@ -1186,6 +1212,27 @@ const BookmarkItem = memo(function BookmarkItem({
             className="relative z-10 pointer-events-auto text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0"
           >
             PDF
+          </button>
+        )}
+
+        {displayFields.info && !isLocalItem && bm.video_size > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectBookmark(bm);
+            }}
+            title={`Скачанное видео (${formatBytes(bm.video_size)})`}
+            className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-[#16A34A] dark:text-[#4ADE80] hover:underline shrink-0 whitespace-nowrap"
+          >
+            <Film className="w-3 h-3" />
+            <span>
+              {bm.video_quality
+                ? bm.video_quality === 'best'
+                  ? 'Макс.'
+                  : `${bm.video_quality}p`
+                : 'Видео'}
+            </span>
           </button>
         )}
 

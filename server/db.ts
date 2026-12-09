@@ -21,7 +21,11 @@ import type {
   LinkOverallStatus,
   TodoItem,
   TodoPriority,
+  VideoQuality,
+  VideoSubtitleTrack,
 } from './types.ts';
+import { getTotalVideosSizeBytes, removeVideoFiles } from './videoArchive.ts';
+import { isYouTubeUrl } from './youtube.ts';
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 if (!fs.existsSync(DATA_DIR)) {
@@ -35,6 +39,9 @@ db.pragma('foreign_keys = ON');
 // SQLite's built-in LOWER() only folds ASCII A-Z; register Unicode-aware ulower() so Cyrillic search & sorting work properly.
 db.function('ulower', (val: unknown) =>
   typeof val === 'string' ? val.toLocaleLowerCase('ru-RU') : ''
+);
+db.function('is_youtube_url', (val: unknown) =>
+  typeof val === 'string' && isYouTubeUrl(val) ? 1 : 0
 );
 
 db.exec(`
@@ -128,6 +135,18 @@ if (!existingCols.has('link_status')) {
 if (!existingCols.has('link_check')) {
   db.exec("ALTER TABLE bookmarks ADD COLUMN link_check TEXT NOT NULL DEFAULT ''");
 }
+if (!existingCols.has('video_size')) {
+  db.exec('ALTER TABLE bookmarks ADD COLUMN video_size INTEGER NOT NULL DEFAULT 0');
+}
+if (!existingCols.has('video_quality')) {
+  db.exec("ALTER TABLE bookmarks ADD COLUMN video_quality TEXT NOT NULL DEFAULT ''");
+}
+if (!existingCols.has('video_downloaded_at')) {
+  db.exec('ALTER TABLE bookmarks ADD COLUMN video_downloaded_at TEXT');
+}
+if (!existingCols.has('video_subtitles')) {
+  db.exec("ALTER TABLE bookmarks ADD COLUMN video_subtitles TEXT NOT NULL DEFAULT '[]'");
+}
 db.exec('CREATE INDEX IF NOT EXISTS idx_bookmarks_link_status ON bookmarks(link_status)');
 
 const VALID_LINK_STATUSES: LinkOverallStatus[] = ['', 'ok', 'local_blocked', 'local_only', 'broken'];
@@ -196,6 +215,32 @@ function parseTodoItemsJson(raw: unknown): TodoItem[] {
   if (typeof raw !== 'string' || !raw.trim()) return [];
   try {
     return sanitizeTodoItems(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+function parseVideoSubtitlesJson(raw: unknown): VideoSubtitleTrack[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const result: VideoSubtitleTrack[] = [];
+    for (const item of parsed.slice(0, 12)) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const lang = typeof rec.lang === 'string' ? rec.lang.trim().slice(0, 24) : '';
+      const label = typeof rec.label === 'string' ? rec.label.trim().slice(0, 64) : lang;
+      const filename = typeof rec.filename === 'string' ? path.basename(rec.filename.trim()) : '';
+      if (!lang || !filename) continue;
+      result.push({
+        lang,
+        label: label || lang,
+        isAuto: Boolean(rec.isAuto),
+        filename,
+      });
+    }
+    return result;
   } catch {
     return [];
   }
@@ -597,6 +642,10 @@ function hydrateBookmarks(rows: Array<Record<string, unknown>>): BookmarkRecord[
     ai_summary: String(r.ai_summary || ''),
     snapshot_size: Number(r.snapshot_size || 0),
     snapshot_created_at: r.snapshot_created_at ? String(r.snapshot_created_at) : null,
+    video_size: Number(r.video_size || 0),
+    video_quality: String(r.video_quality || ''),
+    video_downloaded_at: r.video_downloaded_at ? String(r.video_downloaded_at) : null,
+    video_subtitles: parseVideoSubtitlesJson(r.video_subtitles),
     link_status: sanitizeLinkStatus(r.link_status),
     link_check: String(r.link_check || ''),
     created_at: String(r.created_at),
@@ -810,7 +859,9 @@ export function listBookmarks(params: {
   }
 
   if (params.filterType) {
-    if (VALID_BOOKMARK_TYPES.includes(params.filterType as BookmarkType)) {
+    if (params.filterType === 'youtube') {
+      conditions.push('is_youtube_url(b.url) = 1');
+    } else if (VALID_BOOKMARK_TYPES.includes(params.filterType as BookmarkType)) {
       conditions.push('b.type = ?');
       bindings.push(params.filterType);
     } else if (params.filterType === 'highlights') {
@@ -839,7 +890,7 @@ export function listBookmarks(params: {
     bindings.push(params.tag.toLocaleLowerCase('ru-RU'));
   }
 
-  // Raindrop-style search operators: #tag, domain:example.com, type:video, type:note, type:todo, is:favorite
+  // Raindrop-style search operators: #tag, domain:example.com, type:video, type:note, type:todo, is:favorite, is:youtube
   if (params.search && params.search.trim()) {
     const tokens = params.search.trim().split(/\s+/);
     const freeTerms: string[] = [];
@@ -860,6 +911,8 @@ export function listBookmarks(params: {
           conditions.push('b.type = ?');
           bindings.push(t);
         }
+      } else if (lowerToken === 'is:youtube') {
+        conditions.push('is_youtube_url(b.url) = 1');
       } else if (lowerToken === 'is:favorite' || lowerToken === 'is:fav') {
         conditions.push('b.is_favorite = 1');
       } else if (lowerToken === 'is:untagged') {
@@ -888,7 +941,7 @@ export function listBookmarks(params: {
   const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const selectColumns =
     params.includeContent === false
-      ? `b.id, b.url, b.title, b.excerpt, b.note, b.cover, b.favicon, b.domain, b.type, b.card_color, b.todo_items, b.collection_id, b.is_favorite, b.is_trashed, '' AS reader_content, '' AS ai_summary, b.snapshot_size, b.snapshot_created_at, b.link_status, b.link_check, b.created_at, b.updated_at`
+      ? `b.id, b.url, b.title, b.excerpt, b.note, b.cover, b.favicon, b.domain, b.type, b.card_color, b.todo_items, b.collection_id, b.is_favorite, b.is_trashed, '' AS reader_content, '' AS ai_summary, b.snapshot_size, b.snapshot_created_at, b.video_size, b.video_quality, b.video_downloaded_at, b.video_subtitles, b.link_status, b.link_check, b.created_at, b.updated_at`
       : 'b.*';
 
   const rows = db
@@ -1153,6 +1206,55 @@ export function clearBookmarkSnapshot(id: string): BookmarkRecord | null {
   return getBookmarkById(id);
 }
 
+export function updateBookmarkVideo(
+  id: string,
+  input: {
+    sizeBytes: number;
+    quality: VideoQuality;
+    downloadedAt: string;
+    subtitles: VideoSubtitleTrack[];
+    readerContent?: string;
+    title?: string;
+  }
+): BookmarkRecord | null {
+  const existing = getBookmarkById(id);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  const nextReader =
+    input.readerContent && input.readerContent.trim().length > existing.reader_content.length
+      ? input.readerContent.slice(0, 15000)
+      : existing.reader_content;
+  const nextTitle =
+    input.title && input.title.trim() ? input.title.trim().slice(0, 240) : existing.title;
+
+  db.prepare(
+    `UPDATE bookmarks
+     SET video_size = ?, video_quality = ?, video_downloaded_at = ?, video_subtitles = ?,
+         reader_content = ?, title = ?, type = 'video', updated_at = ?
+     WHERE id = ?`
+  ).run(
+    Math.max(0, Math.round(input.sizeBytes)),
+    input.quality,
+    input.downloadedAt,
+    JSON.stringify(input.subtitles || []),
+    nextReader,
+    nextTitle,
+    now,
+    id
+  );
+  return getBookmarkById(id);
+}
+
+export function clearBookmarkVideo(id: string): BookmarkRecord | null {
+  const existing = getBookmarkById(id);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  db.prepare(
+    "UPDATE bookmarks SET video_size = 0, video_quality = '', video_downloaded_at = NULL, video_subtitles = '[]', updated_at = ? WHERE id = ?"
+  ).run(now, id);
+  return getBookmarkById(id);
+}
+
 export function updateBookmarkAiSummary(
   id: string,
   aiSummary: string,
@@ -1196,6 +1298,7 @@ export function deleteBookmarkPermanent(id: string): boolean {
   const result = db.prepare('DELETE FROM bookmarks WHERE id = ?').run(id);
   if (result.changes > 0) {
     removeSnapshotFile(id);
+    removeVideoFiles(id);
     removeCoverScreenshotByUrl(existing?.cover);
     return true;
   }
@@ -1209,6 +1312,7 @@ export function emptyTrash(): number {
   const result = db.prepare('DELETE FROM bookmarks WHERE is_trashed = 1').run();
   for (const row of trashedRows) {
     removeSnapshotFile(row.id);
+    removeVideoFiles(row.id);
     removeCoverScreenshotByUrl(row.cover);
   }
   return result.changes;
@@ -1237,6 +1341,7 @@ export function deleteAllBookmarks(options?: {
   const result = tx();
   for (const row of allRows) {
     removeSnapshotFile(row.id);
+    removeVideoFiles(row.id);
     removeCoverScreenshotByUrl(row.cover);
   }
   return result;
@@ -1283,6 +1388,7 @@ export function bulkUpdateBookmarks(input: {
         const changes = db.prepare(`DELETE FROM bookmarks WHERE id IN (${placeholders})`).run(...validIds).changes;
         for (const row of rows) {
           removeSnapshotFile(row.id);
+          removeVideoFiles(row.id);
           removeCoverScreenshotByUrl(row.cover);
         }
         return changes;
@@ -1380,6 +1486,7 @@ export function getSmartStats(): {
   trash: number;
   articles: number;
   videos: number;
+  youtube: number;
   images: number;
   links: number;
   documents: number;
@@ -1393,6 +1500,7 @@ export function getSmartStats(): {
   offline: number;
   dbSizeBytes: number;
   snapshotsSizeBytes: number;
+  videosSizeBytes: number;
   pdfEngine: 'chromium' | 'builtin';
   dbPath: string;
 } {
@@ -1412,6 +1520,7 @@ export function getSmartStats(): {
     trash: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 1'),
     articles: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'article'"),
     videos: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'video'"),
+    youtube: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND is_youtube_url(url) = 1'),
     images: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'image'"),
     links: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'link'"),
     documents: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'document'"),
@@ -1433,6 +1542,7 @@ export function getSmartStats(): {
     offline: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND snapshot_size > 0'),
     dbSizeBytes,
     snapshotsSizeBytes: getTotalSnapshotsSizeBytes(),
+    videosSizeBytes: getTotalVideosSizeBytes(),
     pdfEngine: getActivePdfEngine(),
     dbPath: DB_PATH,
   };

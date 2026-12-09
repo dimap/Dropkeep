@@ -29,6 +29,7 @@ import {
   Trash2,
   X,
   XCircle,
+  Youtube,
 } from 'lucide-react';
 import { api } from '../api';
 import type {
@@ -43,7 +44,7 @@ import type {
   TagCount,
   TodoItem,
 } from '../types';
-import { formatBytes, formatShortDate, isSafeExternalHref } from '../utils/icons';
+import { formatBytes, formatShortDate, isSafeExternalHref, isYouTubeUrl } from '../utils/icons';
 import {
   formatTodoItemsForAi,
   getCardColorOption,
@@ -73,6 +74,7 @@ interface InspectorPanelProps {
   onTrash: (bookmark: Bookmark) => void;
   onRestore: (bookmark: Bookmark) => void;
   onDeletePermanent: (bookmark: Bookmark) => void;
+  onOpenYouTube?: (bookmark: Bookmark) => void;
 }
 
 function parseSavedSummary(raw: string): AiSummaryData | null {
@@ -150,6 +152,7 @@ export function InspectorPanel({
   onTrash,
   onRestore,
   onDeletePermanent,
+  onOpenYouTube,
 }: InspectorPanelProps) {
   const [tab, setTab] = useState<'edit' | 'reader'>('edit');
   const [title, setTitle] = useState(bookmark.title);
@@ -948,6 +951,38 @@ export function InspectorPanel({
                     </button>
                   </div>
                 </div>
+
+                {/* YouTube Player & yt-dlp Popup Shortcut */}
+                {isYouTubeUrl(bookmark.url) && onOpenYouTube && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FEF2F2]/75 dark:bg-[#2F1B1D]/70 border border-[#FECACA] dark:border-[#5C2429]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Youtube className="w-4 h-4 text-[#DC2626] dark:text-[#F87171] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] truncate">
+                          YouTube-плеер и yt-dlp
+                        </div>
+                        <div className="text-[11px] text-[#7A828F] dark:text-[#9CA3AF] truncate tabular-nums">
+                          {bookmark.video_size > 0
+                            ? `Сохранено · ${
+                                bookmark.video_quality === 'best'
+                                  ? 'Макс.'
+                                  : bookmark.video_quality
+                                    ? `${bookmark.video_quality}p`
+                                    : ''
+                              } · ${formatBytes(bookmark.video_size)}`
+                            : 'Просмотр и скачивание видео'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenYouTube(bookmark)}
+                      className="h-7 px-2.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11.5px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Открыть
+                    </button>
+                  </div>
+                )}
 
                 {/* On-demand AI enrichment action bar (hidden when AI is not configured) */}
                 {aiConfigured && (

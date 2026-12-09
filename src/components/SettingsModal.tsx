@@ -1000,7 +1000,7 @@ export function SettingsModal({
           {tab === 'data' && (
             <div className="space-y-5">
               {/* Storage Summary */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
                   <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
                     Закладок в базе
@@ -1026,6 +1026,14 @@ export function SettingsModal({
                   </div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {formatBytes(stats.snapshotsSizeBytes)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
+                  <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
+                    Офлайн-видео ({stats.youtube})
+                  </div>
+                  <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
+                    {formatBytes(stats.videosSizeBytes || 0)}
                   </div>
                 </div>
               </div>
@@ -1557,6 +1565,11 @@ export function SettingsModal({
                         </strong>
                       </>
                     )}
+                    {' · '}
+                    YouTube yt-dlp:{' '}
+                    <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
+                      {stats.ytDlpAvailable ? 'подключён' : 'не найден (доступен в Docker-образе)'}
+                    </strong>
                     {' · '}
                     Том данных: <code className="font-mono">/data</code>
                   </div>

@@ -24,11 +24,17 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATA_DIR=/data
 
-# Install DejaVu Unicode fonts (Cyrillic + Latin) for offline PDF snapshots
+# Install fonts, Python, FFmpeg, and yt-dlp for offline snapshots and YouTube video downloads
 RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-dejavu-core \
+    python3 \
+    ffmpeg \
+    curl \
+    ca-certificates \
+  && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+  && chmod a+rx /usr/local/bin/yt-dlp \
   && rm -rf /var/lib/apt/lists/* \
-  && mkdir -p /data/snapshots /data/covers && chown -R node:node /data
+  && mkdir -p /data/snapshots /data/covers /data/videos && chown -R node:node /data
 
 COPY --from=builder --chown=node:node /app/package.json ./
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules

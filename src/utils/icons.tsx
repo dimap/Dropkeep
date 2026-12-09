@@ -218,7 +218,55 @@ export function formatShortDate(isoString: string): string {
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} МБ`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} МБ`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`;
+}
+
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+  'www.youtu.be',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+]);
+
+export function extractYouTubeVideoId(url: string): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (!YOUTUBE_HOSTS.has(host)) return null;
+
+    if (host.includes('youtu.be')) {
+      const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    }
+
+    const vParam = parsed.searchParams.get('v');
+    if (vParam && /^[A-Za-z0-9_-]{11}$/.test(vParam)) {
+      return vParam;
+    }
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (
+      segments.length >= 2 &&
+      (segments[0] === 'shorts' || segments[0] === 'embed' || segments[0] === 'live' || segments[0] === 'v') &&
+      /^[A-Za-z0-9_-]{11}$/.test(segments[1])
+    ) {
+      return segments[1];
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isYouTubeUrl(url: string): boolean {
+  return extractYouTubeVideoId(url) !== null;
 }
 
 export function isSafeExternalHref(url: string): boolean {

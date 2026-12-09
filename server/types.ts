@@ -50,6 +50,15 @@ export interface LinkCheckData {
   external: LinkCheckProbeResult;
 }
 
+export type VideoQuality = '360' | '480' | '720' | '1080' | 'best';
+
+export interface VideoSubtitleTrack {
+  lang: string;
+  label: string;
+  isAuto: boolean;
+  filename: string;
+}
+
 export interface BookmarkRecord {
   id: string;
   url: string;
@@ -69,6 +78,10 @@ export interface BookmarkRecord {
   ai_summary: string;
   snapshot_size: number;
   snapshot_created_at: string | null;
+  video_size: number;
+  video_quality: string;
+  video_downloaded_at: string | null;
+  video_subtitles: VideoSubtitleTrack[];
   link_status: LinkOverallStatus;
   link_check: string;
   created_at: string;

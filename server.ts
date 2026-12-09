@@ -39,6 +39,7 @@ import {
   addHighlight,
   bulkUpdateBookmarks,
   clearBookmarkSnapshot,
+  clearBookmarkVideo,
   createBookmark,
   createCollection,
   deleteAllBookmarks,
@@ -60,6 +61,7 @@ import {
   updateBookmarkAiSummary,
   updateBookmarkLinkCheck,
   updateBookmarkSnapshot,
+  updateBookmarkVideo,
   updateCollection,
 } from './server/db.ts';
 import { buildExtensionZipBuffer } from './server/extensionZip.ts';
@@ -77,7 +79,11 @@ import {
   parseNotesZipArchive,
 } from './server/notesImport.ts';
 import { formatScrapeError, getScraperProxyInfo, scrapeUrlMetadata } from './server/scraper.ts';
-import { isYouTubeUrl, scrapeYouTubeMetadata } from './server/youtube.ts';
+import {
+  fetchYouTubeVideoDetails,
+  isYouTubeUrl,
+  scrapeYouTubeMetadata,
+} from './server/youtube.ts';
 import {
   captureCoverScreenshot,
   captureCoverScreenshotWithReason,
@@ -93,6 +99,14 @@ import {
   removeSnapshotFile,
 } from './server/snapshot.ts';
 import type { BookmarkType, CardColor, HighlightColor, TodoItem } from './server/types.ts';
+import {
+  checkYtDlpAvailability,
+  getSubtitleFileInfo,
+  getVideoDownloadJob,
+  getVideoFileInfo,
+  removeVideoFiles,
+  startYouTubeDownloadJob,
+} from './server/videoArchive.ts';
 
 dotenv.config();
 
@@ -300,12 +314,16 @@ async function startServer(): Promise<void> {
   // --- Bootstrap / Sidebar Data ---
   app.get('/api/workspace', async (_req, res) => {
     const baseStats = getSmartStats();
-    const pdfEngineStatus = await checkGotenbergHealth();
+    const [pdfEngineStatus, ytStatus] = await Promise.all([
+      checkGotenbergHealth(),
+      checkYtDlpAvailability(),
+    ]);
     res.json({
       collections: listCollections(),
       tags: listTags(),
       stats: {
         ...baseStats,
+        ytDlpAvailable: ytStatus.available,
         pdfEngine: pdfEngineStatus === 'chromium' ? 'chromium' : 'builtin',
         pdfEngineStatus,
         scraperProxy: getScraperProxyInfo(),
@@ -737,6 +755,231 @@ async function startServer(): Promise<void> {
     }
     removeSnapshotFile(existing.id);
     const updated = clearBookmarkSnapshot(existing.id);
+    res.json(updated);
+  });
+
+  // --- YouTube Details & Offline Video Archive (yt-dlp + subtitles + Range streaming) ---
+  app.get('/api/bookmarks/:id/youtube-details', async (req, res) => {
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Закладка не найдена' });
+      return;
+    }
+    if (!isYouTubeUrl(existing.url)) {
+      res.status(400).json({ error: 'Закладка не является ссылкой на YouTube' });
+      return;
+    }
+    try {
+      const details = await fetchYouTubeVideoDetails(existing.url);
+      let updatedBookmark = existing;
+      if (details) {
+        const patch: Partial<{
+          title: string;
+          cover: string;
+          reader_content: string;
+        }> = {};
+        if (
+          details.title &&
+          (!existing.title ||
+            existing.title === existing.domain ||
+            existing.title === existing.url ||
+            existing.title.startsWith('YouTube ('))
+        ) {
+          patch.title = details.title;
+        }
+        if (details.cover && !existing.cover) {
+          patch.cover = details.cover;
+        }
+        const metaHeader = ['YouTube видео', details.author ? `Канал: ${details.author}` : '']
+          .filter(Boolean)
+          .join(' · ');
+        const assembledParts = [metaHeader];
+        if (details.chapters.length > 0) {
+          assembledParts.push(`Главы видео:\n${details.chapters.join('\n')}`);
+        }
+        if (details.description.trim()) {
+          assembledParts.push(`Описание видео:\n${details.description.trim().slice(0, 2800)}`);
+        }
+        if (details.transcript) {
+          const langTag = details.transcriptLang ? `, ${details.transcriptLang}` : '';
+          assembledParts.push(`Расшифровка видео (субтитры${langTag}):\n${details.transcript}`);
+        }
+        const assembled = assembledParts.join('\n\n').slice(0, 15000);
+        if (assembled.length > existing.reader_content.length) {
+          patch.reader_content = assembled;
+        }
+        if (Object.keys(patch).length > 0) {
+          updatedBookmark = updateBookmark(existing.id, patch) || existing;
+        }
+      }
+      res.json({ details, bookmark: updatedBookmark });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось загрузить информацию о видео',
+      });
+    }
+  });
+
+  app.get('/api/bookmarks/:id/youtube-status', async (req, res) => {
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Закладка не найдена' });
+      return;
+    }
+    const ytStatus = await checkYtDlpAvailability();
+    const job = getVideoDownloadJob(existing.id);
+    res.json({
+      available: ytStatus.available,
+      version: ytStatus.version,
+      job,
+      bookmark: existing,
+    });
+  });
+
+  app.post('/api/bookmarks/:id/youtube-download', async (req, res) => {
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Закладка не найдена' });
+      return;
+    }
+    if (!isYouTubeUrl(existing.url)) {
+      res.status(400).json({ error: 'Закладка не является ссылкой на YouTube' });
+      return;
+    }
+    try {
+      const job = await startYouTubeDownloadJob(existing, req.body?.quality, (result) => {
+        updateBookmarkVideo(existing.id, result);
+      });
+      res.status(202).json({ job });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось запустить загрузку видео',
+      });
+    }
+  });
+
+  app.get('/api/bookmarks/:id/video', (req, res) => {
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Закладка не найдена' });
+      return;
+    }
+    const info = getVideoFileInfo(existing.id);
+    if (!info) {
+      res.status(404).json({ error: 'Скачанное видео не найдено' });
+      return;
+    }
+
+    const total = info.sizeBytes;
+    const safeBaseName =
+      (existing.title || 'youtube-video')
+        .replace(/[^\p{L}\p{N}\s_-]+/gu, '')
+        .trim()
+        .slice(0, 80) || 'youtube-video';
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+
+    res.setHeader('Content-Type', info.contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="dropkeep-video.${info.extension}"; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.' + info.extension)}`
+    );
+
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const rawSpec = rangeHeader.slice(6).split(',')[0].trim();
+      const dashIdx = rawSpec.indexOf('-');
+      if (dashIdx === -1) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+
+      const startRaw = rawSpec.slice(0, dashIdx).trim();
+      const endRaw = rawSpec.slice(dashIdx + 1).trim();
+
+      let start: number;
+      let end: number;
+
+      if (startRaw === '' && endRaw !== '') {
+        const suffixLen = Number.parseInt(endRaw, 10);
+        if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        start = Math.max(0, total - suffixLen);
+        end = total - 1;
+      } else {
+        start = Number.parseInt(startRaw, 10);
+        end = endRaw ? Number.parseInt(endRaw, 10) : total - 1;
+      }
+
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        start >= total ||
+        end < start
+      ) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+
+      end = Math.min(end, total - 1);
+      const chunkSize = end - start + 1;
+
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(chunkSize));
+
+      const stream = fs.createReadStream(info.filePath, { start, end });
+      res.on('close', () => stream.destroy());
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.end();
+      });
+      stream.pipe(res);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(total));
+    const stream = fs.createReadStream(info.filePath);
+    res.on('close', () => stream.destroy());
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.end();
+    });
+    stream.pipe(res);
+  });
+
+  app.get('/api/bookmarks/:id/subtitles/:filename', (req, res) => {
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Закладка не найдена' });
+      return;
+    }
+    const subInfo = getSubtitleFileInfo(existing.id, req.params.filename);
+    if (!subInfo) {
+      res.status(404).json({ error: 'Файл субтитров не найден' });
+      return;
+    }
+    res.setHeader('Content-Type', subInfo.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    const stream = fs.createReadStream(subInfo.filePath);
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+  });
+
+  app.delete('/api/bookmarks/:id/video', (req, res) => {
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Закладка не найдена' });
+      return;
+    }
+    removeVideoFiles(existing.id);
+    const updated = clearBookmarkVideo(existing.id);
     res.json(updated);
   });
 

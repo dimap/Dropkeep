@@ -27,6 +27,7 @@ import {
   Trash2,
   Unlink,
   X,
+  Youtube,
 } from 'lucide-react';
 import type { Collection, NavScope, SmartFilter, SmartStats, TagCount } from '../types';
 import { CollectionIconView } from '../utils/icons';
@@ -315,6 +316,7 @@ export const Sidebar = memo(function Sidebar({
     { key: 'todo', label: 'Списки задач', count: stats.todos, icon: ListChecks },
     { key: 'article', label: 'Статьи', count: stats.articles, icon: BookOpen },
     { key: 'video', label: 'Видео', count: stats.videos, icon: PlayCircle },
+    { key: 'youtube', label: 'Видео YouTube', count: stats.youtube, icon: Youtube },
     { key: 'image', label: 'Изображения', count: stats.images, icon: ImageIcon },
     { key: 'link', label: 'Ссылки', count: stats.links, icon: Link2 },
     { key: 'document', label: 'Документы', count: stats.documents, icon: FileText },
