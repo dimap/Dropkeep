@@ -1030,7 +1030,7 @@ export function SettingsModal({
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
                   <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Офлайн-видео ({stats.youtube})
+                    Офлайн-видео ({stats.offlineVideos ?? 0})
                   </div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {formatBytes(stats.videosSizeBytes || 0)}

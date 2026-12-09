@@ -59,6 +59,7 @@ const EMPTY_STATS: SmartStats = {
   broken: 0,
   localBlocked: 0,
   offline: 0,
+  offlineVideos: 0,
   dbSizeBytes: 0,
   snapshotsSizeBytes: 0,
   videosSizeBytes: 0,

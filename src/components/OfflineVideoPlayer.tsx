@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
   Check,
@@ -41,8 +42,11 @@ interface ParsedCue {
   text: string;
 }
 
+type SubtitlePosition = 'bottom' | 'middle' | 'top';
+
 interface PlayerPrefs {
   subtitleSize: 'sm' | 'md' | 'lg';
+  subtitlePosition: SubtitlePosition;
   playbackRate: number;
   subtitlesEnabled: boolean;
 }
@@ -52,6 +56,7 @@ const PREFS_KEY = 'dropkeep_video_player_prefs';
 function loadPlayerPrefs(): PlayerPrefs {
   const defaults: PlayerPrefs = {
     subtitleSize: 'md',
+    subtitlePosition: 'bottom',
     playbackRate: 1,
     subtitlesEnabled: true,
   };
@@ -64,6 +69,12 @@ function loadPlayerPrefs(): PlayerPrefs {
         parsed.subtitleSize === 'sm' || parsed.subtitleSize === 'md' || parsed.subtitleSize === 'lg'
           ? parsed.subtitleSize
           : 'md',
+      subtitlePosition:
+        parsed.subtitlePosition === 'top' ||
+        parsed.subtitlePosition === 'middle' ||
+        parsed.subtitlePosition === 'bottom'
+          ? parsed.subtitlePosition
+          : 'bottom',
       playbackRate:
         typeof parsed.playbackRate === 'number' && parsed.playbackRate >= 0.5 && parsed.playbackRate <= 2
           ? parsed.playbackRate
@@ -108,7 +119,6 @@ function cleanCueText(rawLines: string[]): string {
     .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, ' ');
 
-  // Deduplicate rolling YouTube auto-caption duplicate lines within the same cue
   const deduped: string[] = [];
   for (const line of joined.split('\n')) {
     const clean = line.replace(/\s+/g, ' ').trim();
@@ -142,7 +152,6 @@ function parseWebVttCues(vttText: string): ParsedCue[] {
     const text = cleanCueText(lines.slice(timingIdx + 1));
     if (!text) continue;
 
-    // Skip tiny 10ms YouTube auto-caption spacer frames that duplicate the next cue
     if (end - start < 0.08 && cues.length > 0 && cues[cues.length - 1].text === text) {
       continue;
     }
@@ -184,6 +193,13 @@ export function OfflineVideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+  const lastHandledSeekNonceRef = useRef<number | null>(null);
+
+  // Touch double-tap seek state
+  const lastTouchActionAtRef = useRef<number>(0);
+  const lastTapRef = useRef<{ time: number; zone: 'left' | 'center' | 'right' } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const tapFeedbackTimerRef = useRef<number | null>(null);
 
   const [prefs, setPrefs] = useState<PlayerPrefs>(() => loadPlayerPrefs());
   const [playing, setPlaying] = useState(false);
@@ -196,6 +212,10 @@ export function OfflineVideoPlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hoverTime, setHoverTime] = useState<{ pct: number; seconds: number } | null>(null);
+  const [tapSeekFeedback, setTapSeekFeedback] = useState<{
+    side: 'left' | 'right';
+    seconds: number;
+  } | null>(null);
 
   const defaultTrackFilename = useMemo(() => {
     if (subtitles.length === 0) return '';
@@ -228,7 +248,13 @@ export function OfflineVideoPlayer({
     }
   }, [prefs.playbackRate, src]);
 
-  // Parse active VTT cues once per subtitle track selection
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current !== null) window.clearTimeout(singleTapTimerRef.current);
+      if (tapFeedbackTimerRef.current !== null) window.clearTimeout(tapFeedbackTimerRef.current);
+    };
+  }, []);
+
   const activeCues = useMemo(() => {
     if (!prefs.subtitlesEnabled || !selectedFilename) return [];
     const track = subtitles.find((s) => s.filename === selectedFilename);
@@ -246,7 +272,6 @@ export function OfflineVideoPlayer({
       }
     }
     if (matches.length === 0) return '';
-    // Keep at most the newest 2 lines clean
     return matches.slice(-2).join('\n');
   }, [activeCues, currentTime]);
 
@@ -289,17 +314,20 @@ export function OfflineVideoPlayer({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Seek from chapter / timestamp clicks
+  // Only seek strictly ONCE per new seekRequest.nonce (never re-trigger when pausing/playing!)
   useEffect(() => {
     if (!seekRequest) return;
+    if (lastHandledSeekNonceRef.current === seekRequest.nonce) return;
+    lastHandledSeekNonceRef.current = seekRequest.nonce;
+
     const vid = videoRef.current;
     if (!vid) return;
     const target = Math.max(0, seekRequest.seconds);
     vid.currentTime = target;
     setCurrentTime(target);
-    scheduleHideControls();
+    setControlsVisible(true);
     vid.play().catch(() => {});
-  }, [seekRequest, scheduleHideControls]);
+  }, [seekRequest]);
 
   const togglePlay = useCallback(() => {
     const vid = videoRef.current;
@@ -374,6 +402,99 @@ export function OfflineVideoPlayer({
     }
   };
 
+  const triggerTapSeekFeedback = useCallback((side: 'left' | 'right', delta: number) => {
+    setTapSeekFeedback((prev) => ({
+      side,
+      seconds: prev && prev.side === side ? prev.seconds + delta : delta,
+    }));
+    if (tapFeedbackTimerRef.current !== null) {
+      window.clearTimeout(tapFeedbackTimerRef.current);
+    }
+    tapFeedbackTimerRef.current = window.setTimeout(() => {
+      setTapSeekFeedback(null);
+    }, 850);
+  }, []);
+
+  // Touch gestures on video stage: double-tap left/right = -10s / +10s (in fullscreen & normal touch), single-tap = toggle controls
+  const handleStagePointerUp = (e: ReactPointerEvent<HTMLVideoElement>) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    lastTouchActionAtRef.current = Date.now();
+
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+    const zone: 'left' | 'center' | 'right' =
+      relX < 0.35 ? 'left' : relX > 0.65 ? 'right' : 'center';
+
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    const isDoubleTap =
+      prev !== null &&
+      now - prev.time < 320 &&
+      prev.zone === zone &&
+      (zone === 'left' || zone === 'right');
+
+    if (isDoubleTap) {
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      lastTapRef.current = { time: now, zone };
+      const delta = zone === 'left' ? -10 : 10;
+      seekBy(delta);
+      triggerTapSeekFeedback(zone, 10);
+      return;
+    }
+
+    lastTapRef.current = { time: now, zone };
+
+    if (zone === 'center') {
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      setControlsVisible((v) => {
+        if (!v) {
+          scheduleHideControls();
+          return true;
+        }
+        return false;
+      });
+      return;
+    }
+
+    // Left / right single tap waits briefly to distinguish from double-tap seek
+    if (singleTapTimerRef.current !== null) {
+      window.clearTimeout(singleTapTimerRef.current);
+    }
+    singleTapTimerRef.current = window.setTimeout(() => {
+      singleTapTimerRef.current = null;
+      setControlsVisible((v) => {
+        if (!v) {
+          scheduleHideControls();
+          return true;
+        }
+        return false;
+      });
+    }, 260);
+  };
+
+  const handleStageMouseClick = () => {
+    // Ignore synthetic click emitted after a touch pointer event
+    if (Date.now() - lastTouchActionAtRef.current < 450) return;
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+    togglePlay();
+  };
+
   const handleSeekBarClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     const bar = progressBarRef.current;
     const vid = videoRef.current;
@@ -404,6 +525,15 @@ export function OfflineVideoPlayer({
         ? 'text-[16px] sm:text-[20px]'
         : 'text-[14px] sm:text-[16px]';
 
+  const subtitlePositionClass =
+    prefs.subtitlePosition === 'top'
+      ? 'top-3.5 sm:top-5'
+      : prefs.subtitlePosition === 'middle'
+        ? 'top-1/2 -translate-y-1/2'
+        : controlsVisible || !playing
+          ? 'bottom-16 sm:bottom-[68px]'
+          : 'bottom-4 sm:bottom-6';
+
   const pipSupported =
     typeof document !== 'undefined' &&
     'pictureInPictureEnabled' in document &&
@@ -417,7 +547,6 @@ export function OfflineVideoPlayer({
       onMouseLeave={() => {
         if (playing && !settingsOpen) setControlsVisible(false);
       }}
-      onTouchStart={scheduleHideControls}
       onKeyDown={(e) => {
         if (e.key === ' ' || e.key.toLowerCase() === 'k') {
           e.preventDefault();
@@ -447,14 +576,12 @@ export function OfflineVideoPlayer({
         poster={poster}
         playsInline
         preload="metadata"
-        onClick={() => {
-          if (settingsOpen) {
-            setSettingsOpen(false);
-            return;
-          }
-          togglePlay();
+        onPointerUp={handleStagePointerUp}
+        onClick={handleStageMouseClick}
+        onDoubleClick={() => {
+          if (Date.now() - lastTouchActionAtRef.current < 450) return;
+          toggleFullscreen();
         }}
-        onDoubleClick={() => toggleFullscreen()}
         onPlay={() => setPlaying(true)}
         onPause={() => {
           setPlaying(false);
@@ -479,12 +606,33 @@ export function OfflineVideoPlayer({
         className="w-full h-full object-contain bg-black cursor-pointer"
       />
 
-      {/* Centered Custom Subtitle Overlay (always centered horizontally, shifts cleanly above control bar) */}
+      {/* Double-Tap Seek Feedback Overlay (Left / Right) */}
+      {tapSeekFeedback && (
+        <div
+          className={`pointer-events-none absolute inset-y-0 z-20 flex items-center justify-center w-[42%] ${
+            tapSeekFeedback.side === 'left'
+              ? 'left-0 rounded-r-full bg-white/12'
+              : 'right-0 rounded-l-full bg-white/12'
+          }`}
+        >
+          <div className="flex flex-col items-center gap-1 text-white drop-shadow">
+            {tapSeekFeedback.side === 'left' ? (
+              <RotateCcw className="w-6 h-6" />
+            ) : (
+              <RotateCw className="w-6 h-6" />
+            )}
+            <span className="text-[13px] font-semibold tabular-nums">
+              {tapSeekFeedback.side === 'left' ? '-' : '+'}
+              {tapSeekFeedback.seconds} сек
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Custom Subtitle Overlay (Top / Middle / Bottom presets) */}
       {activeCueText && (
         <div
-          className={`pointer-events-none absolute inset-x-4 flex justify-center transition-all duration-200 z-20 ${
-            controlsVisible || !playing ? 'bottom-16 sm:bottom-[68px]' : 'bottom-4 sm:bottom-6'
-          }`}
+          className={`pointer-events-none absolute inset-x-4 flex justify-center transition-all duration-200 z-20 ${subtitlePositionClass}`}
         >
           <div
             className={`max-w-[90%] sm:max-w-[78%] px-3 py-1.5 rounded-lg bg-black/78 text-white font-medium text-center leading-snug whitespace-pre-line shadow-lg ${subtitleSizeClass}`}
@@ -494,25 +642,36 @@ export function OfflineVideoPlayer({
         </div>
       )}
 
-      {/* Center Play Overlay when paused at start or paused */}
-      {!playing && !settingsOpen && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+      {/* Center Play / Pause Tap Button (shown when paused OR on touch when controls visible) */}
+      {!settingsOpen && (!playing || controlsVisible) && (
+        <div
+          className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-200 ${
+            !playing ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:pointer-events-none'
+          }`}
+        >
           <button
             type="button"
-            onClick={togglePlay}
-            aria-label="Воспроизвести видео"
+            onClick={(e) => {
+              e.stopPropagation();
+              togglePlay();
+            }}
+            aria-label={playing ? 'Пауза' : 'Воспроизвести видео'}
             className="pointer-events-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center shadow-2xl transition-transform hover:scale-105 cursor-pointer"
           >
-            <Play className="w-7 h-7 fill-white ml-0.5" />
+            {playing ? (
+              <Pause className="w-6 h-6 fill-white" />
+            ) : (
+              <Play className="w-7 h-7 fill-white ml-0.5" />
+            )}
           </button>
         </div>
       )}
 
-      {/* Settings Popover (Subtitles track, Subtitle size, Playback speed) */}
+      {/* Settings Popover (Speed, Subtitle track, Size, Position) */}
       {settingsOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute right-3 bottom-14 z-30 w-64 rounded-xl bg-[#16181D]/95 backdrop-blur-md border border-white/15 text-white shadow-2xl p-3 space-y-3 text-[12px]"
+          className="absolute right-3 bottom-14 z-30 w-64 max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-xl bg-[#16181D]/95 backdrop-blur-md border border-white/15 text-white shadow-2xl p-3 space-y-3 text-[12px]"
         >
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
@@ -542,7 +701,7 @@ export function OfflineVideoPlayer({
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
                   Субтитры
                 </div>
-                <div className="space-y-1 max-h-28 overflow-y-auto">
+                <div className="space-y-1 max-h-24 overflow-y-auto">
                   <button
                     type="button"
                     onClick={() => setPrefs((p) => ({ ...p, subtitlesEnabled: false }))}
@@ -601,6 +760,34 @@ export function OfflineVideoPlayer({
                   ))}
                 </div>
               </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
+                  Положение субтитров
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'bottom', label: 'Снизу' },
+                      { id: 'middle', label: 'В центре' },
+                      { id: 'top', label: 'Сверху' },
+                    ] as const
+                  ).map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => setPrefs((p) => ({ ...p, subtitlePosition: pos.id }))}
+                      className={`h-7 rounded-md font-medium transition-colors cursor-pointer ${
+                        prefs.subtitlePosition === pos.id
+                          ? 'bg-[#0B72E7] text-white'
+                          : 'bg-white/10 hover:bg-white/20 text-white/90'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </>
           )}
         </div>
@@ -643,7 +830,6 @@ export function OfflineVideoPlayer({
             />
           </div>
 
-          {/* Chapter ticks */}
           {duration > 0 &&
             chapters.map((ch, idx) => {
               const pct = (ch.seconds / duration) * 100;

@@ -826,7 +826,208 @@ export function YouTubeModal({
               </div>
             </div>
 
-            {/* Offline Save / yt-dlp Quality & Subtitles Controls (Mobile-responsive) */}
+            {/* 1. Official YouTube-style Collapsible Description Box + Clickable Chapters & Timestamps */}
+            <div className="p-3.5 sm:p-4 rounded-xl bg-[#F4F5F7] dark:bg-[#26282C] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                  Описание видео
+                </span>
+                {loadingDetails && (
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#7A828F]">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Загрузка с YouTube...</span>
+                  </span>
+                )}
+              </div>
+
+              {descriptionText ? (
+                <div className="space-y-1.5">
+                  <div
+                    className={`text-[13.5px] text-[#2C313A] dark:text-[#D3D7DF] whitespace-pre-wrap break-words leading-relaxed ${
+                      !descExpanded && shouldClampDescription ? 'line-clamp-4' : ''
+                    }`}
+                  >
+                    {renderTextWithTimestamps(descriptionText, handleSeekTo)}
+                  </div>
+                  {shouldClampDescription && (
+                    <button
+                      type="button"
+                      onClick={() => setDescExpanded((v) => !v)}
+                      className="text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] cursor-pointer"
+                    >
+                      {descExpanded ? 'Свернуть' : 'Ещё'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                !loadingDetails && (
+                  <p className="text-[13px] text-[#7A828F] dark:text-[#8E96A4]">
+                    Описание отсутствует.
+                  </p>
+                )
+              )}
+
+              {parsedChapters.length > 0 && (
+                <div className="pt-2.5 border-t border-black/8 dark:border-white/10 space-y-2">
+                  <div className="text-[12px] font-semibold text-[#374151] dark:text-[#D1D5DB]">
+                    Эпизоды ({parsedChapters.length}) — нажмите для перехода
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {parsedChapters.map((ch, idx) => (
+                      <button
+                        key={`${idx}-${ch.seconds}`}
+                        type="button"
+                        onClick={() => handleSeekTo(ch.seconds)}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-[#1E1F23]/80 hover:bg-white dark:hover:bg-[#1E1F23] border border-black/6 dark:border-white/8 hover:border-[#0B72E7]/50 text-left transition-colors cursor-pointer min-w-0"
+                      >
+                        <span className="px-1.5 py-0.5 rounded bg-[#E8F1FD] dark:bg-[#192B44] text-[#0B72E7] dark:text-[#58A6FF] text-[11.5px] font-semibold tabular-nums shrink-0">
+                          {ch.timeLabel}
+                        </span>
+                        <span className="text-[12.5px] text-[#2C313A] dark:text-[#D3D7DF] truncate">
+                          {ch.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {details && details.transcript && (
+                <div className="pt-2 border-t border-black/8 dark:border-white/10 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setTranscriptOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline cursor-pointer"
+                  >
+                    {transcriptOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {transcriptOpen ? 'Скрыть расшифровку' : 'Показать расшифровку (субтитры)'}
+                      {details.transcriptLang ? ` · ${details.transcriptLang}` : ''}
+                    </span>
+                  </button>
+
+                  {transcriptOpen && (
+                    <div className="max-h-64 overflow-y-auto p-3 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#E2E5EB] dark:border-[#34373E] text-[12.5px] leading-relaxed text-[#374151] dark:text-[#D1D5DB] whitespace-pre-wrap">
+                      {details.transcript}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Saved AI TL;DR Card (from bookmark properties) */}
+            {(savedSummary || aiConfigured) && (
+              <section className="p-3.5 rounded-xl bg-[#F5F9FF] dark:bg-[#192334] border border-[#DCE8FB] dark:border-[#263854] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                    <Sparkles className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
+                    <span>Краткая выжимка (TL;DR)</span>
+                    {savedSummary?.model && (
+                      <span className="text-[11px] font-normal text-[#7A828F] dark:text-[#8E96A4]">
+                        · {savedSummary.model}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {savedSummary && (
+                      <button
+                        type="button"
+                        onClick={handleCopySummary}
+                        className="h-7 px-2 rounded-md bg-white/80 dark:bg-[#222E42] border border-[#DCE8FB] dark:border-[#304566] text-[11.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:text-[#0B72E7] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {summaryCopied ? (
+                          <Check className="w-3 h-3 text-[#16A34A]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{summaryCopied ? 'Скопировано' : 'Копировать'}</span>
+                      </button>
+                    )}
+
+                    {aiConfigured && (
+                      <button
+                        type="button"
+                        disabled={summaryBusy}
+                        onClick={handleGenerateSummary}
+                        className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-55 cursor-pointer"
+                      >
+                        {summaryBusy ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : savedSummary ? (
+                          <RefreshCw className="w-3 h-3" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>
+                          {summaryBusy
+                            ? 'Генерация...'
+                            : savedSummary
+                              ? 'Обновить'
+                              : 'Создать TL;DR'}
+                        </span>
+                      </button>
+                    )}
+
+                    {aiConfigured && savedSummary && (
+                      <button
+                        type="button"
+                        disabled={summaryBusy}
+                        onClick={handleDeleteSummary}
+                        title="Удалить выжимку"
+                        aria-label="Удалить выжимку"
+                        className="w-7 h-7 rounded-md text-[#7A828F] hover:text-red-500 flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {summaryError && (
+                  <div className="text-[12px] text-red-600 dark:text-red-400">{summaryError}</div>
+                )}
+
+                {savedSummary ? (
+                  <div className="space-y-2">
+                    {savedSummary.tldr && (
+                      <p className="text-[13.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] leading-relaxed">
+                        {savedSummary.tldr}
+                      </p>
+                    )}
+                    {savedSummary.bullets.length > 0 && (
+                      <ul className="space-y-1 text-[13px] text-[#2C313A] dark:text-[#D3D7DF] leading-relaxed list-disc pl-5">
+                        {savedSummary.bullets.map((bullet, idx) => (
+                          <li key={idx}>{renderTextWithTimestamps(bullet, handleSeekTo)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
+                    Выжимка ещё не создана — нажмите «Создать TL;DR», чтобы получить главные тезисы ролика.
+                  </p>
+                )}
+              </section>
+            )}
+
+            {/* Personal User Note (if any) */}
+            {bookmark.note && (
+              <div className="p-3.5 rounded-xl bg-[#FEFCE8] dark:bg-[#2F2B1A] border border-[#FDE68A]/70 dark:border-[#6B5B1E]/50 space-y-1">
+                <div className="text-[11.5px] font-semibold uppercase tracking-wide text-[#92400E] dark:text-[#FCD34D]">
+                  Личная заметка
+                </div>
+                <p className="text-[13.5px] text-[#374151] dark:text-[#E5E7EB] whitespace-pre-wrap leading-relaxed">
+                  {renderTextWithTimestamps(bookmark.note, handleSeekTo)}
+                </p>
+              </div>
+            )}
+
+            {/* 3. Offline Save / yt-dlp Quality & Subtitles Controls */}
             <div className="p-3 sm:p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-start sm:items-center gap-2 min-w-0">
@@ -987,207 +1188,6 @@ export function YouTubeModal({
               {actionError && (
                 <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-[12px] text-red-700 dark:text-red-300">
                   {actionError}
-                </div>
-              )}
-            </div>
-
-            {/* Saved AI TL;DR Card (from bookmark properties) */}
-            {(savedSummary || aiConfigured) && (
-              <section className="p-3.5 rounded-xl bg-[#F5F9FF] dark:bg-[#192334] border border-[#DCE8FB] dark:border-[#263854] space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    <Sparkles className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
-                    <span>Краткая выжимка (TL;DR)</span>
-                    {savedSummary?.model && (
-                      <span className="text-[11px] font-normal text-[#7A828F] dark:text-[#8E96A4]">
-                        · {savedSummary.model}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {savedSummary && (
-                      <button
-                        type="button"
-                        onClick={handleCopySummary}
-                        className="h-7 px-2 rounded-md bg-white/80 dark:bg-[#222E42] border border-[#DCE8FB] dark:border-[#304566] text-[11.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:text-[#0B72E7] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {summaryCopied ? (
-                          <Check className="w-3 h-3 text-[#16A34A]" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        <span>{summaryCopied ? 'Скопировано' : 'Копировать'}</span>
-                      </button>
-                    )}
-
-                    {aiConfigured && (
-                      <button
-                        type="button"
-                        disabled={summaryBusy}
-                        onClick={handleGenerateSummary}
-                        className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-55 cursor-pointer"
-                      >
-                        {summaryBusy ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : savedSummary ? (
-                          <RefreshCw className="w-3 h-3" />
-                        ) : (
-                          <Sparkles className="w-3 h-3" />
-                        )}
-                        <span>
-                          {summaryBusy
-                            ? 'Генерация...'
-                            : savedSummary
-                              ? 'Обновить'
-                              : 'Создать TL;DR'}
-                        </span>
-                      </button>
-                    )}
-
-                    {aiConfigured && savedSummary && (
-                      <button
-                        type="button"
-                        disabled={summaryBusy}
-                        onClick={handleDeleteSummary}
-                        title="Удалить выжимку"
-                        aria-label="Удалить выжимку"
-                        className="w-7 h-7 rounded-md text-[#7A828F] hover:text-red-500 flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {summaryError && (
-                  <div className="text-[12px] text-red-600 dark:text-red-400">{summaryError}</div>
-                )}
-
-                {savedSummary ? (
-                  <div className="space-y-2">
-                    {savedSummary.tldr && (
-                      <p className="text-[13.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] leading-relaxed">
-                        {savedSummary.tldr}
-                      </p>
-                    )}
-                    {savedSummary.bullets.length > 0 && (
-                      <ul className="space-y-1 text-[13px] text-[#2C313A] dark:text-[#D3D7DF] leading-relaxed list-disc pl-5">
-                        {savedSummary.bullets.map((bullet, idx) => (
-                          <li key={idx}>{renderTextWithTimestamps(bullet, handleSeekTo)}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Выжимка ещё не создана — нажмите «Создать TL;DR», чтобы получить главные тезисы ролика.
-                  </p>
-                )}
-              </section>
-            )}
-
-            {/* Personal User Note (if any) */}
-            {bookmark.note && (
-              <div className="p-3.5 rounded-xl bg-[#FEFCE8] dark:bg-[#2F2B1A] border border-[#FDE68A]/70 dark:border-[#6B5B1E]/50 space-y-1">
-                <div className="text-[11.5px] font-semibold uppercase tracking-wide text-[#92400E] dark:text-[#FCD34D]">
-                  Личная заметка
-                </div>
-                <p className="text-[13.5px] text-[#374151] dark:text-[#E5E7EB] whitespace-pre-wrap leading-relaxed">
-                  {renderTextWithTimestamps(bookmark.note, handleSeekTo)}
-                </p>
-              </div>
-            )}
-
-            {/* Official YouTube-style Collapsible Description Box + Clickable Chapters & Timestamps */}
-            <div className="p-3.5 sm:p-4 rounded-xl bg-[#F4F5F7] dark:bg-[#26282C] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                  Описание видео
-                </span>
-                {loadingDetails && (
-                  <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#7A828F]">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Загрузка с YouTube...</span>
-                  </span>
-                )}
-              </div>
-
-              {descriptionText ? (
-                <div className="space-y-1.5">
-                  <div
-                    className={`text-[13.5px] text-[#2C313A] dark:text-[#D3D7DF] whitespace-pre-wrap break-words leading-relaxed ${
-                      !descExpanded && shouldClampDescription ? 'line-clamp-4' : ''
-                    }`}
-                  >
-                    {renderTextWithTimestamps(descriptionText, handleSeekTo)}
-                  </div>
-                  {shouldClampDescription && (
-                    <button
-                      type="button"
-                      onClick={() => setDescExpanded((v) => !v)}
-                      className="text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] cursor-pointer"
-                    >
-                      {descExpanded ? 'Свернуть' : 'Ещё'}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                !loadingDetails && (
-                  <p className="text-[13px] text-[#7A828F] dark:text-[#8E96A4]">
-                    Описание отсутствует.
-                  </p>
-                )
-              )}
-
-              {parsedChapters.length > 0 && (
-                <div className="pt-2.5 border-t border-black/8 dark:border-white/10 space-y-2">
-                  <div className="text-[12px] font-semibold text-[#374151] dark:text-[#D1D5DB]">
-                    Эпизоды ({parsedChapters.length}) — нажмите для перехода
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {parsedChapters.map((ch, idx) => (
-                      <button
-                        key={`${idx}-${ch.seconds}`}
-                        type="button"
-                        onClick={() => handleSeekTo(ch.seconds)}
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-[#1E1F23]/80 hover:bg-white dark:hover:bg-[#1E1F23] border border-black/6 dark:border-white/8 hover:border-[#0B72E7]/50 text-left transition-colors cursor-pointer min-w-0"
-                      >
-                        <span className="px-1.5 py-0.5 rounded bg-[#E8F1FD] dark:bg-[#192B44] text-[#0B72E7] dark:text-[#58A6FF] text-[11.5px] font-semibold tabular-nums shrink-0">
-                          {ch.timeLabel}
-                        </span>
-                        <span className="text-[12.5px] text-[#2C313A] dark:text-[#D3D7DF] truncate">
-                          {ch.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {details && details.transcript && (
-                <div className="pt-2 border-t border-black/8 dark:border-white/10 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setTranscriptOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline cursor-pointer"
-                  >
-                    {transcriptOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {transcriptOpen ? 'Скрыть расшифровку' : 'Показать расшифровку (субтитры)'}
-                      {details.transcriptLang ? ` · ${details.transcriptLang}` : ''}
-                    </span>
-                  </button>
-
-                  {transcriptOpen && (
-                    <div className="max-h-64 overflow-y-auto p-3 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#E2E5EB] dark:border-[#34373E] text-[12.5px] leading-relaxed text-[#374151] dark:text-[#D1D5DB] whitespace-pre-wrap">
-                      {details.transcript}
-                    </div>
-                  )}
                 </div>
               )}
             </div>

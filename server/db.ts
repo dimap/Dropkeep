@@ -1498,6 +1498,7 @@ export function getSmartStats(): {
   broken: number;
   localBlocked: number;
   offline: number;
+  offlineVideos: number;
   dbSizeBytes: number;
   snapshotsSizeBytes: number;
   videosSizeBytes: number;
@@ -1540,6 +1541,7 @@ export function getSmartStats(): {
       "SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND url != '' AND link_status = 'local_blocked'"
     ),
     offline: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND snapshot_size > 0'),
+    offlineVideos: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND video_size > 0'),
     dbSizeBytes,
     snapshotsSizeBytes: getTotalSnapshotsSizeBytes(),
     videosSizeBytes: getTotalVideosSizeBytes(),

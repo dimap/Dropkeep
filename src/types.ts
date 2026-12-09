@@ -191,6 +191,7 @@ export interface SmartStats {
   broken: number;
   localBlocked: number;
   offline: number;
+  offlineVideos?: number;
   dbSizeBytes: number;
   snapshotsSizeBytes: number;
   videosSizeBytes?: number;
