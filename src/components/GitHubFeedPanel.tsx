@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -21,10 +21,12 @@ import {
 import type {
   Bookmark,
   GitHubReleaseItem,
+  GitHubReleaseKindFilter,
   GitHubRepoInfo,
   GitHubSyncStatus,
 } from '../types';
 import { formatShortDate, isSafeExternalHref, parseGitHubRepoKey } from '../utils/icons';
+import { PanelResizeHandle, useIsDesktopViewport } from './PanelResizeHandle';
 
 interface GitHubFeedPanelProps {
   selectedBookmark: Bookmark | null;
@@ -35,13 +37,25 @@ interface GitHubFeedPanelProps {
     releases: GitHubReleaseItem[];
   } | null;
   loadingFeed: boolean;
+  loadingMoreFeed?: boolean;
+  hasMore?: boolean;
   loadingRepoDetails: boolean;
   syncStatus: GitHubSyncStatus;
   singleSyncing: boolean;
   totalUnread: number;
+  stableUnread?: number;
+  prereleaseUnread?: number;
   trackedRepoCount: number;
   unreadOnly: boolean;
+  releaseKind: GitHubReleaseKindFilter;
+  panelWidth: number;
+  minPanelWidth: number;
+  maxPanelWidth: number;
+  onResizePanel: (nextWidth: number) => void;
+  onResetPanelWidth: () => void;
   onUnreadOnlyChange: (val: boolean) => void;
+  onReleaseKindChange: (val: GitHubReleaseKindFilter) => void;
+  onLoadMore: () => void;
   onSyncAll: () => void;
   onCancelSync: () => void;
   onSyncSingleRepo: (bookmark: Bookmark) => void;
@@ -65,23 +79,92 @@ function formatCompactCount(val: number): string {
   return COMPACT_NUMBER_FMT.format(val);
 }
 
+function getRepoAvatarSrc(owner: string, avatarUrl?: string): string {
+  if (avatarUrl && isSafeExternalHref(avatarUrl)) return avatarUrl;
+  const cleanOwner = (owner || '').trim();
+  if (cleanOwner) {
+    return `https://github.com/${encodeURIComponent(cleanOwner)}.png?size=64`;
+  }
+  return '';
+}
+
+function RepoAvatar({
+  owner,
+  avatarUrl,
+  sizeClass = 'w-5 h-5 rounded-[5px]',
+  iconClass = 'w-3 h-3',
+}: {
+  owner: string;
+  avatarUrl?: string;
+  sizeClass?: string;
+  iconClass?: string;
+}) {
+  const src = getRepoAvatarSrc(owner, avatarUrl);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <span
+        className={`${sizeClass} inline-flex items-center justify-center border border-[#E6E8EC] dark:border-[#32353B] bg-[#F4F5F7] dark:bg-[#2A2C31] text-[#5F6672] dark:text-[#A1A7B3] shrink-0`}
+      >
+        <Github className={iconClass} />
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={`${sizeClass} border border-[#E6E8EC] dark:border-[#32353B] object-cover shrink-0 bg-[#F4F5F7] dark:bg-[#2A2C31]`}
+    />
+  );
+}
+
 function CollapsibleChangelog({ body }: { body: string }) {
   const [expanded, setExpanded] = useState(false);
+  const [isVisuallyClamped, setIsVisuallyClamped] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
-  const { previewText, fullText, isLong, hiddenLines } = useMemo(() => {
+  const { fullText, hasLineOverflow, hiddenLines } = useMemo(() => {
     const trimmed = (body || '').trim();
     if (!trimmed) {
-      return { previewText: '', fullText: '', isLong: false, hiddenLines: 0 };
+      return { fullText: '', hasLineOverflow: false, hiddenLines: 0 };
     }
     const lines = trimmed.split(/\r?\n/);
     const long = lines.length > 10;
     return {
-      previewText: long ? lines.slice(0, 10).join('\n') : trimmed,
       fullText: trimmed,
-      isLong: long,
+      hasLineOverflow: long,
       hiddenLines: long ? lines.length - 10 : 0,
     };
   }, [body]);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [body]);
+
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || expanded || !fullText) return;
+
+    const measure = () => {
+      setIsVisuallyClamped(el.scrollHeight > el.clientHeight + 3);
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, fullText]);
 
   if (!fullText) {
     return (
@@ -91,13 +174,20 @@ function CollapsibleChangelog({ body }: { body: string }) {
     );
   }
 
+  const showToggle = hasLineOverflow || isVisuallyClamped || expanded;
+
   return (
     <div className="space-y-1.5">
-      <div className="text-[12.5px] leading-[1.55] text-[#2C313A] dark:text-[#D3D7DF] whitespace-pre-wrap break-words font-normal">
-        {expanded ? fullText : previewText}
+      <div
+        ref={contentRef}
+        className={`text-[12.5px] leading-[1.55] text-[#2C313A] dark:text-[#D3D7DF] whitespace-pre-wrap break-words font-normal ${
+          expanded ? '' : 'line-clamp-10 max-h-[15.5em] overflow-hidden'
+        }`}
+      >
+        {fullText}
       </div>
 
-      {isLong && (
+      {showToggle && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
@@ -111,7 +201,11 @@ function CollapsibleChangelog({ body }: { body: string }) {
           ) : (
             <>
               <ChevronDown className="w-3.5 h-3.5" />
-              <span className="tabular-nums">Показать полностью (ещё {hiddenLines} строк)</span>
+              <span className="tabular-nums">
+                {hiddenLines > 0
+                  ? `Показать полностью (ещё ${hiddenLines} строк)`
+                  : 'Показать полностью'}
+              </span>
             </>
           )}
         </button>
@@ -122,11 +216,13 @@ function CollapsibleChangelog({ body }: { body: string }) {
 
 function ReleaseCard({
   release,
+  fallbackAvatarUrl,
   showRepoHeader,
   onSelectBookmarkById,
   onMarkReleaseRead,
 }: {
   release: GitHubReleaseItem;
+  fallbackAvatarUrl?: string;
   showRepoHeader: boolean;
   onSelectBookmarkById: (bookmarkId: string) => void;
   onMarkReleaseRead: (releaseId: string, isRead: boolean) => void;
@@ -136,6 +232,8 @@ function ReleaseCard({
   const showDistinctTitle =
     Boolean(release.title) &&
     release.title.trim().toLowerCase() !== release.tag_name.trim().toLowerCase();
+  const owner = release.owner || release.full_name.split('/')[0] || '';
+  const avatarUrl = release.avatar_url || fallbackAvatarUrl || '';
 
   return (
     <article
@@ -149,7 +247,7 @@ function ReleaseCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           {showRepoHeader && (
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               {!release.is_read && (
                 <span
                   title="Непрочитанный релиз"
@@ -160,13 +258,15 @@ function ReleaseCard({
                 <button
                   type="button"
                   onClick={() => onSelectBookmarkById(release.bookmark_id!)}
-                  className="text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] truncate text-left cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-w-0 text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] text-left cursor-pointer"
                 >
-                  {release.full_name}
+                  <RepoAvatar owner={owner} avatarUrl={avatarUrl} />
+                  <span className="truncate">{release.full_name}</span>
                 </button>
               ) : (
-                <span className="text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] truncate">
-                  {release.full_name}
+                <span className="inline-flex items-center gap-1.5 min-w-0 text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
+                  <RepoAvatar owner={owner} avatarUrl={avatarUrl} />
+                  <span className="truncate">{release.full_name}</span>
                 </span>
               )}
             </div>
@@ -250,13 +350,25 @@ export function GitHubFeedPanel({
   repos,
   repoDetails,
   loadingFeed,
+  loadingMoreFeed = false,
+  hasMore = false,
   loadingRepoDetails,
   syncStatus,
   singleSyncing,
   totalUnread,
+  stableUnread,
+  prereleaseUnread,
   trackedRepoCount,
   unreadOnly,
+  releaseKind,
+  panelWidth,
+  minPanelWidth,
+  maxPanelWidth,
+  onResizePanel,
+  onResetPanelWidth,
   onUnreadOnlyChange,
+  onReleaseKindChange,
+  onLoadMore,
   onSyncAll,
   onCancelSync,
   onSyncSingleRepo,
@@ -268,6 +380,23 @@ export function GitHubFeedPanel({
   onClickTag,
   onClose,
 }: GitHubFeedPanelProps) {
+  const isDesktop = useIsDesktopViewport(1024);
+  const [olderReleasesExpanded, setOlderReleasesExpanded] = useState(false);
+
+  useEffect(() => {
+    setOlderReleasesExpanded(false);
+  }, [selectedBookmark?.id]);
+
+  const repoAvatarByKey = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const r of repos) {
+      if (r.avatar_url) {
+        map[r.repo_key] = r.avatar_url;
+      }
+    }
+    return map;
+  }, [repos]);
+
   const selectedRepoKey = selectedBookmark ? parseGitHubRepoKey(selectedBookmark.url) : null;
   const cachedRepoFromList = selectedRepoKey
     ? repos.find((r) => r.repo_key === selectedRepoKey) || null
@@ -281,7 +410,10 @@ export function GitHubFeedPanel({
   if (selectedBookmark) {
     const safeRepoHref = isSafeExternalHref(activeRepo?.canonical_url || selectedBookmark.url);
     const safeHomepageHref = activeRepo?.homepage ? isSafeExternalHref(activeRepo.homepage) : false;
-    const safeAvatar = activeRepo?.avatar_url ? isSafeExternalHref(activeRepo.avatar_url) : false;
+    const owner =
+      activeRepo?.owner ||
+      (selectedRepoKey ? selectedRepoKey.split('/')[0] : '') ||
+      '';
     const repoUnreadCount =
       activeRepo?.unread_count ?? projectReleases.filter((r) => !r.is_read).length;
 
@@ -290,8 +422,24 @@ export function GitHubFeedPanel({
     if (activeRepo?.license) metaSegments.push(activeRepo.license);
     if (activeRepo?.pushed_at) metaSegments.push(`Обновлён ${formatShortDate(activeRepo.pushed_at)}`);
 
+    const latestRelease = projectReleases[0] || null;
+    const olderReleases = projectReleases.slice(1);
+    const olderUnreadCount = olderReleases.filter((r) => !r.is_read).length;
+
     return (
-      <aside className="dk-surface fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:static lg:w-[420px] xl:w-[460px] lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]">
+      <aside
+        style={isDesktop ? { width: `${panelWidth}px`, maxWidth: 'calc(100vw - 320px)' } : undefined}
+        className="dk-surface fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]"
+      >
+        <PanelResizeHandle
+          side="left"
+          width={panelWidth}
+          minWidth={minPanelWidth}
+          maxWidth={maxPanelWidth}
+          onResize={onResizePanel}
+          onReset={onResetPanelWidth}
+        />
+
         {/* Header */}
         <div className="h-[54px] px-4 flex items-center justify-between gap-2 border-b border-[#E6E8EC] dark:border-[#2B2D32] shrink-0">
           <button
@@ -323,18 +471,12 @@ export function GitHubFeedPanel({
           {/* Brief Project Info Block */}
           <div className="p-4 border-b border-[#E6E8EC] dark:border-[#2B2D32] space-y-3">
             <div className="flex items-start gap-3">
-              {safeAvatar ? (
-                <img
-                  src={activeRepo!.avatar_url}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="w-10 h-10 rounded-lg border border-[#E6E8EC] dark:border-[#32353B] object-cover shrink-0 bg-[#F4F5F7] dark:bg-[#2A2C31]"
-                />
-              ) : (
-                <div className="w-10 h-10 rounded-lg border border-[#E6E8EC] dark:border-[#32353B] bg-[#F4F5F7] dark:bg-[#2A2C31] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] shrink-0">
-                  <Github className="w-5 h-5" />
-                </div>
-              )}
+              <RepoAvatar
+                owner={owner}
+                avatarUrl={activeRepo?.avatar_url}
+                sizeClass="w-10 h-10 rounded-lg"
+                iconClass="w-5 h-5"
+              />
 
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -422,14 +564,14 @@ export function GitHubFeedPanel({
               </div>
             )}
 
-            {/* Action Bar: Dedicated Edit Button + GitHub Link + Homepage + Refresh */}
-            <div className="pt-1 flex flex-wrap items-center gap-2">
+            {/* Action Bar: Compact single-row layout */}
+            <div className="pt-1 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onEditBookmark(selectedBookmark)}
-                className="h-8 px-3 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-7.5 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5" />
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
                 <span>Редактировать</span>
               </button>
 
@@ -438,9 +580,9 @@ export function GitHubFeedPanel({
                   href={activeRepo?.canonical_url || selectedBookmark.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-8 px-2.5 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] inline-flex items-center gap-1.5 transition-colors"
+                  className="h-7.5 px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   <span>GitHub</span>
                 </a>
               )}
@@ -451,9 +593,9 @@ export function GitHubFeedPanel({
                   target="_blank"
                   rel="noopener noreferrer"
                   title={activeRepo!.homepage}
-                  className="h-8 px-2.5 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors"
+                  className="h-7.5 px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <Globe className="w-3.5 h-3.5" />
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
                   <span>Сайт</span>
                 </a>
               )}
@@ -463,10 +605,10 @@ export function GitHubFeedPanel({
                 disabled={singleSyncing || loadingRepoDetails}
                 onClick={() => onSyncSingleRepo(selectedBookmark)}
                 title="Обновить информацию и релизы"
-                className="h-8 px-2.5 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors disabled:opacity-55 cursor-pointer"
+                className="h-7.5 px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-55 cursor-pointer"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${singleSyncing || loadingRepoDetails ? 'animate-spin' : ''}`}
+                  className={`w-3.5 h-3.5 shrink-0 ${singleSyncing || loadingRepoDetails ? 'animate-spin' : ''}`}
                 />
                 <span>Обновить</span>
               </button>
@@ -477,7 +619,7 @@ export function GitHubFeedPanel({
           <div className="px-4 py-2.5 border-b border-[#ECEEF2] dark:border-[#2B2D32] flex items-center justify-between gap-2 bg-[#FAFBFD] dark:bg-[#191B1F]">
             <div className="flex items-center gap-2">
               <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5F6672] dark:text-[#8E96A4]">
-                Релизы проекта
+                Последний релиз
               </span>
               {repoUnreadCount > 0 && (
                 <span className="text-[11.5px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]">
@@ -498,13 +640,13 @@ export function GitHubFeedPanel({
             )}
           </div>
 
-          {/* Per-Repo Release List */}
+          {/* Per-Repo Release List: Latest directly + older releases under collapsible section */}
           {loadingRepoDetails && projectReleases.length === 0 ? (
             <div className="py-14 flex flex-col items-center justify-center gap-2 text-[13px] text-[#7A828F] dark:text-[#8E96A4]">
               <Loader2 className="w-5 h-5 animate-spin text-[#0B72E7]" />
               <span>Загрузка релизов из GitHub...</span>
             </div>
-          ) : projectReleases.length === 0 ? (
+          ) : !latestRelease ? (
             <div className="px-6 py-12 text-center space-y-2.5">
               <p className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
                 У этого репозитория нет опубликованных релизов
@@ -524,15 +666,49 @@ export function GitHubFeedPanel({
             </div>
           ) : (
             <div>
-              {projectReleases.map((rel) => (
-                <ReleaseCard
-                  key={rel.id}
-                  release={rel}
-                  showRepoHeader={false}
-                  onSelectBookmarkById={onSelectBookmarkById}
-                  onMarkReleaseRead={onMarkReleaseRead}
-                />
-              ))}
+              <ReleaseCard
+                release={latestRelease}
+                fallbackAvatarUrl={activeRepo?.avatar_url}
+                showRepoHeader={false}
+                onSelectBookmarkById={onSelectBookmarkById}
+                onMarkReleaseRead={onMarkReleaseRead}
+              />
+
+              {olderReleases.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setOlderReleasesExpanded((v) => !v)}
+                    className="w-full px-4 py-2.5 border-b border-[#ECEEF2] dark:border-[#2B2D32] bg-[#FAFBFD] dark:bg-[#191B1F] hover:bg-[#F3F5F8] dark:hover:bg-[#23252A] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[#5F6672] dark:text-[#C4C9D4] transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 tabular-nums">
+                      <span>Предыдущие релизы ({olderReleases.length})</span>
+                      {olderUnreadCount > 0 && (
+                        <span className="text-[11.5px] font-semibold text-[#0B72E7] dark:text-[#58A6FF]">
+                          +{olderUnreadCount} новых
+                        </span>
+                      )}
+                    </span>
+                    {olderReleasesExpanded ? (
+                      <ChevronUp className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 shrink-0" />
+                    )}
+                  </button>
+
+                  {olderReleasesExpanded &&
+                    olderReleases.map((rel) => (
+                      <ReleaseCard
+                        key={rel.id}
+                        release={rel}
+                        fallbackAvatarUrl={activeRepo?.avatar_url}
+                        showRepoHeader={false}
+                        onSelectBookmarkById={onSelectBookmarkById}
+                        onMarkReleaseRead={onMarkReleaseRead}
+                      />
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -542,9 +718,27 @@ export function GitHubFeedPanel({
 
   // Global Releases Feed Mode (default when GitHub filter is selected)
   const neverCheckedCount = repos.filter((r) => !r.last_checked_at).length;
+  const activeUnreadForKind =
+    releaseKind === 'stable'
+      ? (stableUnread ?? totalUnread)
+      : releaseKind === 'prerelease'
+        ? (prereleaseUnread ?? totalUnread)
+        : totalUnread;
 
   return (
-    <aside className="dk-surface fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:static lg:w-[420px] xl:w-[460px] lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]">
+    <aside
+      style={isDesktop ? { width: `${panelWidth}px`, maxWidth: 'calc(100vw - 320px)' } : undefined}
+      className="dk-surface fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]"
+    >
+      <PanelResizeHandle
+        side="left"
+        width={panelWidth}
+        minWidth={minPanelWidth}
+        maxWidth={maxPanelWidth}
+        onResize={onResizePanel}
+        onReset={onResetPanelWidth}
+      />
+
       {/* Header */}
       <div className="h-[54px] px-4 flex items-center justify-between gap-2 border-b border-[#E6E8EC] dark:border-[#2B2D32] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -610,36 +804,70 @@ export function GitHubFeedPanel({
         </div>
       </div>
 
-      {/* Subheader: Read/Unread filter + Repo counter */}
-      <div className="px-4 py-2 border-b border-[#ECEEF2] dark:border-[#2B2D32] flex items-center justify-between gap-2 bg-[#FAFBFD] dark:bg-[#191B1F] shrink-0">
-        <div className="inline-flex items-center gap-1 p-0.5 rounded-md bg-[#ECEEF2]/80 dark:bg-[#26282D]">
-          <button
-            type="button"
-            onClick={() => onUnreadOnlyChange(false)}
-            className={`h-6 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors cursor-pointer ${
-              !unreadOnly
-                ? 'bg-white dark:bg-[#1E1F23] text-[#181A1F] dark:text-[#F1F3F5] shadow-xs'
-                : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
-            }`}
-          >
-            Все
-          </button>
-          <button
-            type="button"
-            onClick={() => onUnreadOnlyChange(true)}
-            className={`h-6 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors tabular-nums cursor-pointer ${
-              unreadOnly
-                ? 'bg-white dark:bg-[#1E1F23] text-[#181A1F] dark:text-[#F1F3F5] shadow-xs'
-                : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
-            }`}
-          >
-            Непрочитанные{totalUnread > 0 ? ` (${totalUnread})` : ''}
-          </button>
+      {/* Subheader: Read/Unread + Stable/Prerelease filters + Repo counter */}
+      <div className="px-4 py-2 border-b border-[#ECEEF2] dark:border-[#2B2D32] bg-[#FAFBFD] dark:bg-[#191B1F] space-y-1.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-md bg-[#ECEEF2]/80 dark:bg-[#26282D]">
+            <button
+              type="button"
+              onClick={() => onUnreadOnlyChange(false)}
+              className={`h-6 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors cursor-pointer ${
+                !unreadOnly
+                  ? 'bg-white dark:bg-[#1E1F23] text-[#181A1F] dark:text-[#F1F3F5] shadow-xs'
+                  : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
+              }`}
+            >
+              Все
+            </button>
+            <button
+              type="button"
+              onClick={() => onUnreadOnlyChange(true)}
+              className={`h-6 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors tabular-nums cursor-pointer ${
+                unreadOnly
+                  ? 'bg-white dark:bg-[#1E1F23] text-[#181A1F] dark:text-[#F1F3F5] shadow-xs'
+                  : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
+              }`}
+            >
+              Непрочитанные{activeUnreadForKind > 0 ? ` (${activeUnreadForKind})` : ''}
+            </button>
+          </div>
+
+          <span className="text-[11.5px] tabular-nums text-[#7A828F] dark:text-[#8E96A4]">
+            Репозиториев: {trackedRepoCount}
+          </span>
         </div>
 
-        <span className="text-[11.5px] tabular-nums text-[#7A828F] dark:text-[#8E96A4]">
-          Репозиториев: {trackedRepoCount}
-        </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-md bg-[#ECEEF2]/80 dark:bg-[#26282D]">
+            {(
+              [
+                { key: 'all', label: 'Все типы', title: 'Показывать все релизы и пре-релизы' },
+                { key: 'stable', label: 'Релизы', title: 'Только стабильные релизы' },
+                { key: 'prerelease', label: 'Pre-release', title: 'Только пре-релизы' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                title={opt.title}
+                onClick={() => onReleaseKindChange(opt.key)}
+                className={`h-6 px-2 rounded-[4px] text-[11.5px] font-medium transition-colors cursor-pointer ${
+                  releaseKind === opt.key
+                    ? 'bg-white dark:bg-[#1E1F23] text-[#181A1F] dark:text-[#F1F3F5] shadow-xs'
+                    : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {releases.length > 0 && (
+            <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">
+              Показано: {releases.length}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Sync Prompt Banner if new un-checked repos exist */}
@@ -680,12 +908,18 @@ export function GitHubFeedPanel({
             <Github className="w-8 h-8 mx-auto text-[#8B929E] opacity-70" />
             <div className="space-y-1">
               <p className="text-[14px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                {unreadOnly ? 'Непрочитанных релизов нет' : 'Лента релизов пока пуста'}
+                {unreadOnly
+                  ? 'Непрочитанных релизов нет'
+                  : releaseKind !== 'all'
+                    ? 'По выбранному фильтру обновлений нет'
+                    : 'Лента релизов пока пуста'}
               </p>
               <p className="text-[12.5px] text-[#7A828F] dark:text-[#8E96A4]">
                 {unreadOnly
                   ? 'Все загруженные обновления уже отмечены прочитанными.'
-                  : 'Нажмите «Проверить релизы», чтобы загрузить последние версии репозиториев.'}
+                  : releaseKind !== 'all'
+                    ? 'Попробуйте переключить фильтр типа релизов на «Все типы».'
+                    : 'Нажмите «Проверить релизы», чтобы загрузить последние версии репозиториев.'}
               </p>
             </div>
             {unreadOnly ? (
@@ -695,6 +929,14 @@ export function GitHubFeedPanel({
                 className="h-8 px-3 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] cursor-pointer"
               >
                 Показать все релизы
+              </button>
+            ) : releaseKind !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => onReleaseKindChange('all')}
+                className="h-8 px-3 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] cursor-pointer"
+              >
+                Показать все типы
               </button>
             ) : (
               <button
@@ -714,11 +956,26 @@ export function GitHubFeedPanel({
               <ReleaseCard
                 key={rel.id}
                 release={rel}
+                fallbackAvatarUrl={repoAvatarByKey[rel.repo_key]}
                 showRepoHeader
                 onSelectBookmarkById={onSelectBookmarkById}
                 onMarkReleaseRead={onMarkReleaseRead}
               />
             ))}
+
+            {hasMore && (
+              <div className="p-4 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMoreFeed}
+                  onClick={onLoadMore}
+                  className="w-full h-9 px-4 rounded-lg border border-[#DCE1E8] dark:border-[#34373E] bg-[#FAFBFD] dark:bg-[#23252A] hover:border-[#0B72E7] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {loadingMoreFeed && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{loadingMoreFeed ? 'Загрузка...' : 'Загрузить ещё 10'}</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

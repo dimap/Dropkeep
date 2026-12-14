@@ -152,6 +152,8 @@ export interface GitHubRepoInfo {
 export interface GitHubReleaseRecord {
   id: string;
   repo_key: string;
+  owner: string;
+  avatar_url: string;
   full_name: string;
   canonical_url: string;
   tag_name: string;

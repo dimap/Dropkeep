@@ -8,6 +8,7 @@ import {
   ListChecks,
   Loader2,
   Menu,
+  PanelLeftOpen,
   Plus,
   Search,
   Sparkles,
@@ -41,6 +42,8 @@ interface TopBarProps {
   onToggleSelectAll: () => void;
   onOpenAddModal: (mode?: AddModalMode) => void;
   onOpenMobileSidebar: () => void;
+  desktopSidebarOpen: boolean;
+  onOpenDesktopSidebar: () => void;
 }
 
 export const SORT_LABELS: Record<SortMode, string> = {
@@ -85,6 +88,8 @@ export function TopBar({
   onToggleSelectAll,
   onOpenAddModal,
   onOpenMobileSidebar,
+  desktopSidebarOpen,
+  onOpenDesktopSidebar,
 }: TopBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -126,7 +131,7 @@ export function TopBar({
 
   return (
     <header className="relative h-[54px] px-4 lg:px-6 flex items-center justify-between gap-3 lg:gap-4 border-b border-[#E6E8EC] dark:border-[#2B2D32] bg-white dark:bg-[#202124] shrink-0 z-30">
-      {/* Left: Mobile toggle + Section Title */}
+      {/* Left: Mobile + Desktop Sidebar toggles + Section Title */}
       <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
@@ -136,6 +141,18 @@ export function TopBar({
         >
           <Menu className="w-5 h-5" />
         </button>
+
+        {!desktopSidebarOpen && (
+          <button
+            type="button"
+            onClick={onOpenDesktopSidebar}
+            title="Показать левое меню"
+            aria-label="Показать левое меню"
+            className="hidden lg:flex w-9 h-9 rounded-md items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white shrink-0 cursor-pointer"
+          >
+            <PanelLeftOpen className="w-5 h-5" />
+          </button>
+        )}
 
         <h1 className="text-[15px] font-semibold tracking-[-0.01em] text-[#181A1F] dark:text-[#F1F3F5] truncate">
           {title}

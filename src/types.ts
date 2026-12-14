@@ -314,9 +314,13 @@ export interface GitHubRepoInfo {
   latest_release_at: string | null;
 }
 
+export type GitHubReleaseKindFilter = 'all' | 'stable' | 'prerelease';
+
 export interface GitHubReleaseItem {
   id: string;
   repo_key: string;
+  owner: string;
+  avatar_url: string;
   full_name: string;
   canonical_url: string;
   tag_name: string;
@@ -345,7 +349,10 @@ export interface GitHubFeedData {
   releases: GitHubReleaseItem[];
   repos: GitHubRepoInfo[];
   totalUnread: number;
+  stableUnread?: number;
+  prereleaseUnread?: number;
   trackedRepoCount: number;
+  hasMore?: boolean;
   tokenConfigured: boolean;
   syncStatus: GitHubSyncStatus;
 }

@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export function useIsDesktopViewport(minWidth = 1024): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.innerWidth >= minWidth;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia(`(min-width: ${minWidth}px)`);
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [minWidth]);
+
+  return isDesktop;
+}
+
+export function clampPanelWidth(width: number, minWidth: number, maxWidth: number): number {
+  const viewportCap =
+    typeof window !== 'undefined' ? Math.max(minWidth, window.innerWidth - 340) : maxWidth;
+  return Math.round(Math.max(minWidth, Math.min(maxWidth, viewportCap, width)));
+}
+
+export function usePersistedPanelWidth(
+  storageKey: string,
+  defaultWidth: number,
+  minWidth: number,
+  maxWidth: number
+): [number, (next: number) => void, () => void] {
+  const [width, setWidthState] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = Number.parseInt(raw, 10);
+        if (Number.isFinite(parsed) && parsed >= minWidth) {
+          return Math.min(maxWidth, parsed);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return defaultWidth;
+  });
+
+  const setWidth = useCallback(
+    (next: number) => {
+      const clamped = clampPanelWidth(next, minWidth, maxWidth);
+      setWidthState(clamped);
+      try {
+        window.localStorage.setItem(storageKey, String(clamped));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [storageKey, minWidth, maxWidth]
+  );
+
+  const resetWidth = useCallback(() => {
+    setWidth(defaultWidth);
+  }, [defaultWidth, setWidth]);
+
+  return [width, setWidth, resetWidth];
+}
+
+interface PanelResizeHandleProps {
+  side: 'left' | 'right';
+  width: number;
+  minWidth: number;
+  maxWidth: number;
+  onResize: (nextWidth: number) => void;
+  onReset: () => void;
+  label?: string;
+}
+
+export function PanelResizeHandle({
+  side,
+  width,
+  minWidth,
+  maxWidth,
+  onResize,
+  onReset,
+  label = 'Изменить ширину панели (двойной клик — сброс)',
+}: PanelResizeHandleProps) {
+  const [dragging, setDragging] = useState(false);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = width;
+    setDragging(true);
+
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev: PointerEvent) => {
+      const delta = ev.clientX - startX;
+      const rawNext = side === 'left' ? startWidth - delta : startWidth + delta;
+      onResize(clampPanelWidth(rawNext, minWidth, maxWidth));
+    };
+
+    const onUp = () => {
+      setDragging(false);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      title={label}
+      onPointerDown={handlePointerDown}
+      onDoubleClick={onReset}
+      className={`hidden lg:flex items-center justify-center absolute inset-y-0 w-2.5 z-20 cursor-col-resize group touch-none ${
+        side === 'left' ? '-left-1' : '-right-1'
+      }`}
+    >
+      <div
+        className={`w-[2px] h-full transition-colors ${
+          dragging
+            ? 'bg-[#0B72E7] dark:bg-[#58A6FF]'
+            : 'bg-transparent group-hover:bg-[#0B72E7]/65 dark:group-hover:bg-[#58A6FF]/65'
+        }`}
+      />
+    </div>
+  );
+}

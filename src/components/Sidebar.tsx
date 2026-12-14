@@ -17,6 +17,7 @@ import {
   Link2,
   ListChecks,
   Moon,
+  PanelLeftClose,
   Pencil,
   PlayCircle,
   Plus,
@@ -33,6 +34,7 @@ import {
 import type { Collection, NavScope, SmartFilter, SmartStats, TagCount } from '../types';
 import { CollectionIconView } from '../utils/icons';
 import { DropkeepLogo } from './DropkeepLogo';
+import { PanelResizeHandle, useIsDesktopViewport } from './PanelResizeHandle';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
@@ -46,7 +48,14 @@ interface SidebarProps {
   darkMode: boolean;
   darkSidebar?: boolean;
   mobileOpen: boolean;
+  desktopOpen: boolean;
+  sidebarWidth: number;
+  minSidebarWidth: number;
+  maxSidebarWidth: number;
   onCloseMobile: () => void;
+  onCollapseDesktop: () => void;
+  onResizeSidebar: (nextWidth: number) => void;
+  onResetSidebarWidth: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onSelectScope: (scope: NavScope, collectionId?: string | null) => void;
@@ -70,7 +79,14 @@ export const Sidebar = memo(function Sidebar({
   darkMode,
   darkSidebar = false,
   mobileOpen,
+  desktopOpen,
+  sidebarWidth,
+  minSidebarWidth,
+  maxSidebarWidth,
   onCloseMobile,
+  onCollapseDesktop,
+  onResizeSidebar,
+  onResetSidebarWidth,
   onToggleTheme,
   onOpenSettings,
   onSelectScope,
@@ -82,6 +98,7 @@ export const Sidebar = memo(function Sidebar({
   onDeleteTag,
   onDropBookmark,
 }: SidebarProps) {
+  const isDesktop = useIsDesktopViewport(1024);
   const [sidebarState, setSidebarState] = useState<{
     collectionsOpen: boolean;
     filtersOpen: boolean;
@@ -339,10 +356,19 @@ export const Sidebar = memo(function Sidebar({
 
   const sidebarContent = (
     <aside
+      style={isDesktop ? { width: `${sidebarWidth}px`, maxWidth: '45vw' } : undefined}
       className={`${
         darkSidebar ? 'dark ' : ''
-      }dk-sidebar w-[260px] h-full flex flex-col bg-[#F6F7F9] dark:bg-[#1A1B1E] border-r border-[#E6E8EC] dark:border-[#2B2D32] select-none shrink-0`}
+      }relative dk-sidebar w-[260px] h-full flex flex-col bg-[#F6F7F9] dark:bg-[#1A1B1E] border-r border-[#E6E8EC] dark:border-[#2B2D32] select-none shrink-0`}
     >
+      <PanelResizeHandle
+        side="right"
+        width={sidebarWidth}
+        minWidth={minSidebarWidth}
+        maxWidth={maxSidebarWidth}
+        onResize={onResizeSidebar}
+        onReset={onResetSidebarWidth}
+      />
       {/* Brand + Utility Row */}
       <div className="h-[54px] px-3.5 flex items-center justify-between border-b border-[#E6E8EC]/80 dark:border-[#2B2D32] shrink-0">
         <button
@@ -378,6 +404,15 @@ export const Sidebar = memo(function Sidebar({
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             <Settings className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onCollapseDesktop}
+            title="Скрыть левое меню"
+            aria-label="Скрыть левое меню"
+            className="hidden lg:flex w-8 h-8 rounded-md items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
+          >
+            <PanelLeftClose className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -632,7 +667,7 @@ export const Sidebar = memo(function Sidebar({
   return (
     <>
       {/* Desktop persistent sidebar */}
-      <div className="hidden lg:block h-full shrink-0">{sidebarContent}</div>
+      {desktopOpen && <div className="hidden lg:block h-full shrink-0">{sidebarContent}</div>}
 
       {/* Mobile slide-over drawer */}
       {mobileOpen && (

@@ -553,12 +553,23 @@ export const api = {
   },
 
   // GitHub Release Tracker
-  getGitHubFeed: (params?: { repoKey?: string; bookmarkId?: string; unreadOnly?: boolean; limit?: number }) => {
+  getGitHubFeed: (params?: {
+    repoKey?: string;
+    bookmarkId?: string;
+    unreadOnly?: boolean;
+    releaseKind?: 'all' | 'stable' | 'prerelease';
+    limit?: number;
+    offset?: number;
+    includeRepos?: boolean;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.repoKey) qs.set('repoKey', params.repoKey);
     if (params?.bookmarkId) qs.set('bookmarkId', params.bookmarkId);
     if (params?.unreadOnly) qs.set('unreadOnly', 'true');
-    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.releaseKind && params.releaseKind !== 'all') qs.set('releaseKind', params.releaseKind);
+    if (typeof params?.limit === 'number') qs.set('limit', String(params.limit));
+    if (typeof params?.offset === 'number' && params.offset > 0) qs.set('offset', String(params.offset));
+    if (params?.includeRepos === false) qs.set('includeRepos', '0');
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiFetch<GitHubFeedData>(`/api/github/feed${suffix}`);
   },

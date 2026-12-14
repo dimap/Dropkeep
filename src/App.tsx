@@ -8,6 +8,7 @@ import { CollectionModal } from './components/CollectionModal';
 import { GitHubFeedPanel } from './components/GitHubFeedPanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { usePersistedPanelWidth } from './components/PanelResizeHandle';
 import { PdfViewerModal } from './components/PdfViewerModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
@@ -22,6 +23,7 @@ import type {
   DisplayFields,
   GitHubFeedData,
   GitHubReleaseItem,
+  GitHubReleaseKindFilter,
   GitHubRepoInfo,
   GitHubSyncStatus,
   NavScope,
@@ -363,6 +365,25 @@ export default function App() {
   const [bulkRefreshProgress, setBulkRefreshProgress] = useState<BulkRefreshProgress | null>(null);
   const bulkRefreshCancelRef = useRef(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('dropkeep_sidebar_open') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [sidebarWidth, setSidebarWidth, resetSidebarWidth] = usePersistedPanelWidth(
+    'dropkeep_sidebar_width',
+    260,
+    210,
+    420
+  );
+  const [rightPanelWidth, setRightPanelWidth, resetRightPanelWidth] = usePersistedPanelWidth(
+    'dropkeep_right_panel_width',
+    440,
+    360,
+    820
+  );
   const [youtubeModalBookmark, setYoutubeModalBookmark] = useState<Bookmark | null>(null);
 
   // GitHub Release Tracker State
@@ -373,7 +394,17 @@ export default function App() {
   const [selectedGitHubBookmark, setSelectedGitHubBookmark] = useState<Bookmark | null>(null);
   const [githubFeed, setGithubFeed] = useState<GitHubFeedData | null>(null);
   const [githubFeedLoading, setGithubFeedLoading] = useState(false);
+  const [githubFeedLoadingMore, setGithubFeedLoadingMore] = useState(false);
   const [githubUnreadOnly, setGithubUnreadOnly] = useState(false);
+  const [githubReleaseKind, setGithubReleaseKind] = useState<GitHubReleaseKindFilter>(() => {
+    try {
+      const saved = window.localStorage.getItem('dropkeep_github_release_kind');
+      if (saved === 'stable' || saved === 'prerelease' || saved === 'all') return saved;
+    } catch {
+      // ignore
+    }
+    return 'all';
+  });
   const [githubRepoDetails, setGithubRepoDetails] = useState<{
     bookmarkId: string;
     repo: GitHubRepoInfo | null;
@@ -390,6 +421,7 @@ export default function App() {
     lastSyncedAt: null,
   });
   const wasGithubSyncRunningRef = useRef(false);
+  const githubLoadedCountRef = useRef(10);
 
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -695,18 +727,88 @@ export default function App() {
     selectedGitHubBookmark,
   ]);
 
-  const loadGitHubFeed = useCallback(async () => {
-    setGithubFeedLoading(true);
+  const handleToggleDesktopSidebar = useCallback((open: boolean) => {
+    setDesktopSidebarOpen(open);
     try {
-      const data = await api.getGitHubFeed({ unreadOnly: githubUnreadOnly, limit: 200 });
-      setGithubFeed(data);
+      window.localStorage.setItem('dropkeep_sidebar_open', open ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleReleaseKindChange = useCallback((nextKind: GitHubReleaseKindFilter) => {
+    setGithubReleaseKind(nextKind);
+    try {
+      window.localStorage.setItem('dropkeep_github_release_kind', nextKind);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadGitHubFeed = useCallback(
+    async (options?: { preserveLoadedCount?: boolean }) => {
+      const limit = options?.preserveLoadedCount
+        ? Math.max(10, githubLoadedCountRef.current)
+        : 10;
+      if (!options?.preserveLoadedCount) {
+        githubLoadedCountRef.current = 10;
+      }
+      setGithubFeedLoading(true);
+      try {
+        const data = await api.getGitHubFeed({
+          unreadOnly: githubUnreadOnly,
+          releaseKind: githubReleaseKind,
+          limit,
+          offset: 0,
+        });
+        githubLoadedCountRef.current = Math.max(10, data.releases.length);
+        setGithubFeed(data);
+        setGithubSyncStatus(data.syncStatus);
+      } catch {
+        // ignore transient error
+      } finally {
+        setGithubFeedLoading(false);
+      }
+    },
+    [githubUnreadOnly, githubReleaseKind]
+  );
+
+  const handleLoadMoreGitHubFeed = useCallback(async () => {
+    if (githubFeedLoadingMore || !githubFeed?.hasMore) return;
+    setGithubFeedLoadingMore(true);
+    try {
+      const offset = githubFeed.releases.length;
+      const data = await api.getGitHubFeed({
+        unreadOnly: githubUnreadOnly,
+        releaseKind: githubReleaseKind,
+        limit: 10,
+        offset,
+        includeRepos: false,
+      });
+      setGithubFeed((prev) => {
+        if (!prev) return data;
+        const existingIds = new Set(prev.releases.map((r) => r.id));
+        const appended = data.releases.filter((r) => !existingIds.has(r.id));
+        const merged = [...prev.releases, ...appended];
+        githubLoadedCountRef.current = Math.max(10, merged.length);
+        return {
+          ...prev,
+          releases: merged,
+          totalUnread: data.totalUnread,
+          stableUnread: data.stableUnread,
+          prereleaseUnread: data.prereleaseUnread,
+          trackedRepoCount: data.trackedRepoCount,
+          hasMore: data.hasMore,
+          syncStatus: data.syncStatus,
+        };
+      });
       setGithubSyncStatus(data.syncStatus);
     } catch {
-      // ignore transient error
+      showToast('Не удалось загрузить ещё релизы');
     } finally {
-      setGithubFeedLoading(false);
+      setGithubFeedLoadingMore(false);
     }
-  }, [githubUnreadOnly]);
+  }, [githubFeed, githubFeedLoadingMore, githubUnreadOnly, githubReleaseKind, showToast]);
 
   const loadGitHubRepoDetails = useCallback(
     async (bm: Bookmark, refresh = false) => {
@@ -719,7 +821,7 @@ export default function App() {
           releases: res.releases,
         });
         setGithubSyncStatus(res.syncStatus);
-        void loadGitHubFeed();
+        void loadGitHubFeed({ preserveLoadedCount: true });
         void loadWorkspace();
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Не удалось загрузить данные репозитория');
@@ -1110,10 +1212,10 @@ export default function App() {
       );
       try {
         await api.markGitHubReleaseRead(releaseId, isRead);
-        void loadGitHubFeed();
+        void loadGitHubFeed({ preserveLoadedCount: true });
         void loadWorkspace();
       } catch {
-        void loadGitHubFeed();
+        void loadGitHubFeed({ preserveLoadedCount: true });
       }
     },
     [loadGitHubFeed, loadWorkspace]
@@ -1123,7 +1225,7 @@ export default function App() {
     async (repoKey?: string) => {
       try {
         await api.markAllGitHubReleasesRead(repoKey ? { repoKey } : undefined);
-        await Promise.all([loadGitHubFeed(), loadWorkspace()]);
+        await Promise.all([loadGitHubFeed({ preserveLoadedCount: true }), loadWorkspace()]);
         if (selectedGitHubBookmark) {
           setGithubRepoDetails((prev) =>
             prev
@@ -1483,7 +1585,14 @@ export default function App() {
         darkMode={darkMode}
         darkSidebar={preferences.theme === 'dark-sidebar'}
         mobileOpen={mobileSidebarOpen}
+        desktopOpen={desktopSidebarOpen}
+        sidebarWidth={sidebarWidth}
+        minSidebarWidth={210}
+        maxSidebarWidth={420}
         onCloseMobile={handleCloseMobileSidebar}
+        onCollapseDesktop={() => handleToggleDesktopSidebar(false)}
+        onResizeSidebar={setSidebarWidth}
+        onResetSidebarWidth={resetSidebarWidth}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={handleOpenSettings}
         onSelectScope={handleSelectScope}
@@ -1520,6 +1629,8 @@ export default function App() {
           onToggleSelectAll={handleToggleSelectAll}
           onOpenAddModal={handleOpenAddModal}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          desktopSidebarOpen={desktopSidebarOpen}
+          onOpenDesktopSidebar={() => handleToggleDesktopSidebar(true)}
         />
 
         {/* Mobile Toolbar: Search (+ optional AI Smart Search) + Unified Raindrop View Menu + Sort */}
@@ -1768,6 +1879,11 @@ export default function App() {
           onTrash={handleTrashBookmark}
           onRestore={handleRestoreBookmark}
           onDeletePermanent={handleDeletePermanent}
+          panelWidth={rightPanelWidth}
+          minPanelWidth={360}
+          maxPanelWidth={820}
+          onResizePanel={setRightPanelWidth}
+          onResetPanelWidth={resetRightPanelWidth}
         />
       ) : (
         activeFilter === 'github' &&
@@ -1785,13 +1901,25 @@ export default function App() {
                 : null
             }
             loadingFeed={githubFeedLoading}
+            loadingMoreFeed={githubFeedLoadingMore}
+            hasMore={Boolean(githubFeed?.hasMore)}
             loadingRepoDetails={githubRepoLoading}
             syncStatus={githubSyncStatus}
             singleSyncing={githubSingleSyncing}
             totalUnread={githubFeed?.totalUnread ?? stats.githubUnread ?? 0}
+            stableUnread={githubFeed?.stableUnread}
+            prereleaseUnread={githubFeed?.prereleaseUnread}
             trackedRepoCount={githubFeed?.trackedRepoCount ?? stats.github}
             unreadOnly={githubUnreadOnly}
+            releaseKind={githubReleaseKind}
+            panelWidth={rightPanelWidth}
+            minPanelWidth={360}
+            maxPanelWidth={820}
+            onResizePanel={setRightPanelWidth}
+            onResetPanelWidth={resetRightPanelWidth}
             onUnreadOnlyChange={setGithubUnreadOnly}
+            onReleaseKindChange={handleReleaseKindChange}
+            onLoadMore={handleLoadMoreGitHubFeed}
             onSyncAll={handleSyncAllGitHub}
             onCancelSync={handleCancelGitHubSync}
             onSyncSingleRepo={handleSyncSingleGitHubRepo}

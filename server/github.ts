@@ -448,6 +448,37 @@ function extractTagFromReleaseUrl(releaseUrl: string, fallbackId: string): strin
   return parts[parts.length - 1]?.trim() || '';
 }
 
+export function detectPrerelease(tagName: string, title: string): boolean {
+  const tag = (tagName || '').trim();
+  const ttl = (title || '').trim();
+
+  // Tag names are version identifiers: check semver pre-release tags, PEP440 (1.0a1 / 1.0b2), rc, nightly, etc.
+  if (
+    tag &&
+    (/(?:^|[-._\s/+]|(?<=\d))(?:alpha|beta|rc|pre|prerelease|pre-release|preview|dev|nightly|canary|snapshot|next|insiders|experimental|eap?|stage|staging)(?:$|[-._\s/+]|\d)/i.test(
+      tag
+    ) ||
+      /^\s*v?\d+(?:\.\d+)+[ab]\d+(?:$|[.-])/i.test(tag))
+  ) {
+    return true;
+  }
+
+  // Release titles are prose: only match unambiguous prerelease markers or versioned prerelease tags
+  if (
+    ttl &&
+    (/\b(?:alpha|beta|rc\d*|pre-?release|release[- ]candidate|nightly|canary|insiders|preview)\b/i.test(
+      ttl
+    ) ||
+      /(?:^|\s)v?\d+(?:\.\d+)+[-._](?:alpha|beta|rc|pre|preview|dev|nightly|canary|snapshot|next)(?:[-._\d]|\b)/i.test(
+        ttl
+      ))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function parseAtomFeed(xml: string, repo: ParsedGitHubRepo): FetchedGitHubRelease[] {
   const $ = cheerio.load(xml, { xmlMode: true });
   const releases: FetchedGitHubRelease[] = [];
@@ -485,7 +516,7 @@ function parseAtomFeed(xml: string, repo: ParsedGitHubRepo): FetchedGitHubReleas
 
     if (!externalId) return;
 
-    const isPrerelease = /\b(alpha|beta|rc|pre|dev|nightly|canary)\b/i.test(`${tagName} ${title}`);
+    const isPrerelease = detectPrerelease(tagName, title);
 
     releases.push({
       externalId,

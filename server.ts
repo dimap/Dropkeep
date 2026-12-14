@@ -1856,12 +1856,22 @@ async function startServer(): Promise<void> {
     }
 
     const unreadOnly = req.query.unreadOnly === 'true' || req.query.unreadOnly === '1';
-    const limit = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 200;
+    const rawKind = typeof req.query.releaseKind === 'string' ? req.query.releaseKind : 'all';
+    const releaseKind =
+      rawKind === 'stable' || rawKind === 'prerelease' ? rawKind : 'all';
+    const parsedLimit = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 10;
+    const parsedOffset = typeof req.query.offset === 'string' ? Number.parseInt(req.query.offset, 10) : 0;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(200, parsedLimit)) : 10;
+    const offset = Number.isFinite(parsedOffset) ? Math.max(0, parsedOffset) : 0;
+    const includeRepos = req.query.includeRepos !== '0' && req.query.includeRepos !== 'false';
 
     const feed = getGitHubFeed({
       repoKey: repoKey || undefined,
       unreadOnly,
-      limit: Number.isFinite(limit) ? limit : 200,
+      releaseKind,
+      limit,
+      offset,
+      includeRepos,
     });
 
     res.json({

@@ -53,6 +53,7 @@ import {
 } from '../utils/notes';
 import { BookmarkCover } from './BookmarkCover';
 import { NoteImagePicker } from './NoteImagePicker';
+import { PanelResizeHandle, useIsDesktopViewport } from './PanelResizeHandle';
 import { CardColorPicker, TodoItemsEditor } from './TodoItemsEditor';
 
 interface InspectorPanelProps {
@@ -75,6 +76,11 @@ interface InspectorPanelProps {
   onRestore: (bookmark: Bookmark) => void;
   onDeletePermanent: (bookmark: Bookmark) => void;
   onOpenYouTube?: (bookmark: Bookmark) => void;
+  panelWidth?: number;
+  minPanelWidth?: number;
+  maxPanelWidth?: number;
+  onResizePanel?: (nextWidth: number) => void;
+  onResetPanelWidth?: () => void;
 }
 
 function parseSavedSummary(raw: string): AiSummaryData | null {
@@ -153,7 +159,13 @@ export function InspectorPanel({
   onRestore,
   onDeletePermanent,
   onOpenYouTube,
+  panelWidth = 400,
+  minPanelWidth = 360,
+  maxPanelWidth = 820,
+  onResizePanel,
+  onResetPanelWidth,
 }: InspectorPanelProps) {
+  const isDesktop = useIsDesktopViewport(1024);
   const [tab, setTab] = useState<'edit' | 'reader'>('edit');
   const [title, setTitle] = useState(bookmark.title);
   const [excerpt, setExcerpt] = useState(bookmark.excerpt);
@@ -824,7 +836,20 @@ export function InspectorPanel({
   }
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] xl:static xl:w-[390px] xl:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32] shadow-xl xl:shadow-none">
+    <aside
+      style={isDesktop ? { width: `${panelWidth}px`, maxWidth: 'calc(100vw - 320px)' } : undefined}
+      className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32] shadow-xl lg:shadow-none"
+    >
+      {onResizePanel && onResetPanelWidth && (
+        <PanelResizeHandle
+          side="left"
+          width={panelWidth}
+          minWidth={minPanelWidth}
+          maxWidth={maxPanelWidth}
+          onResize={onResizePanel}
+          onReset={onResetPanelWidth}
+        />
+      )}
       {/* Header */}
       <div className="h-[54px] px-4 flex items-center justify-between gap-2 border-b border-[#E6E8EC] dark:border-[#2B2D32] shrink-0">
         {isLocalItem ? (
