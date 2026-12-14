@@ -401,6 +401,7 @@ export function AddBookmarkModal({
         cover: finalCover,
         favicon: finalFavicon,
         type: finalType,
+        card_color: cardColor,
         collection_id: collectionId || null,
         is_favorite: isFavorite,
         reader_content: finalReader,
@@ -850,6 +851,8 @@ export function AddBookmarkModal({
                   className="w-full px-3 py-2 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none resize-none"
                 />
               </div>
+
+              <CardColorPicker value={cardColor} onChange={setCardColor} />
 
               {renderCollectionAndTags()}
 

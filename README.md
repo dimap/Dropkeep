@@ -171,8 +171,8 @@ docker compose pull && docker compose up -d
 
 Можно зафиксировать конкретный релиз по тегу версии, например:
 - `ghcr.io/dimap/dropkeep:latest` — последний стабильный релиз
-- `ghcr.io/dimap/dropkeep:1.2.0` — точная версия релиза
-- `ghcr.io/dimap/dropkeep:1.2` или `:1` — последняя версия в ветке `1.2.x` / `1.x`
+- `ghcr.io/dimap/dropkeep:1.4.0` — точная версия релиза
+- `ghcr.io/dimap/dropkeep:1.4` или `:1` — последняя версия в ветке `1.4.x` / `1.x`
 
 
 

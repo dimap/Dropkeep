@@ -305,7 +305,7 @@ export function InspectorPanel({
         url: isLocalItem ? '' : url,
         cover: isTodo ? '' : cover,
         type,
-        card_color: isLocalItem ? cardColor : '',
+        card_color: cardColor,
         todo_items: isTodo ? todoItems.filter((item) => item.text.trim().length > 0) : [],
         collection_id: collectionId || null,
         tags,
@@ -1243,10 +1243,8 @@ export function InspectorPanel({
               <NoteImagePicker value={cover} onChange={setCover} compact />
             )}
 
-            {/* Background Color Picker for Notes & To-Do Lists */}
-            {isLocalItem && (
-              <CardColorPicker value={cardColor} onChange={setCardColor} />
-            )}
+            {/* Background Color Picker for All Bookmarks, Notes & To-Do Lists */}
+            <CardColorPicker value={cardColor} onChange={setCardColor} />
 
             {/* Description (Web bookmarks & To-Do lists) */}
             {!isNote && (

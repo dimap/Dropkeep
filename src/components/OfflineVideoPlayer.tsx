@@ -36,27 +36,93 @@ export interface VideoChapterPoint {
   label: string;
 }
 
+interface CueWordToken {
+  text: string;
+  start: number;
+  end: number;
+}
+
+interface ParsedCueLine {
+  plainText: string;
+  tokens: CueWordToken[];
+}
+
 interface ParsedCue {
   start: number;
   end: number;
   text: string;
+  lines: ParsedCueLine[];
 }
 
 type SubtitlePosition = 'bottom' | 'middle' | 'top';
+type SubtitleStyle = 'dark' | 'outline' | 'yellow' | 'light' | 'contrast';
 
 interface PlayerPrefs {
   subtitleSize: 'sm' | 'md' | 'lg';
   subtitlePosition: SubtitlePosition;
+  subtitleStyle: SubtitleStyle;
+  karaokeSubtitles: boolean;
   playbackRate: number;
   subtitlesEnabled: boolean;
 }
 
 const PREFS_KEY = 'dropkeep_video_player_prefs';
 
+const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
+  id: SubtitleStyle;
+  label: string;
+  boxClass: string;
+  boxTextShadow?: string;
+  swatchClass: string;
+  activeWordClass: string;
+}> = [
+  {
+    id: 'dark',
+    label: 'Классика',
+    boxClass: 'bg-black/78 text-white shadow-lg',
+    swatchClass: 'bg-black/85 text-white border-white/25',
+    activeWordClass: 'text-[#FDE047]',
+  },
+  {
+    id: 'outline',
+    label: 'Контур',
+    boxClass: 'bg-transparent text-white',
+    boxTextShadow:
+      '0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9)',
+    swatchClass: 'bg-transparent text-white border-white/35',
+    activeWordClass: 'text-[#FDE047]',
+  },
+  {
+    id: 'yellow',
+    label: 'Жёлтый',
+    boxClass: 'bg-transparent text-[#FDE047]',
+    boxTextShadow:
+      '0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9)',
+    swatchClass: 'bg-transparent text-[#FDE047] border-[#FDE047]/45',
+    activeWordClass: 'text-white underline decoration-2 underline-offset-4',
+  },
+  {
+    id: 'light',
+    label: 'Светлый',
+    boxClass: 'bg-white/92 text-[#111827] shadow-lg',
+    swatchClass: 'bg-white text-[#111827] border-white',
+    activeWordClass: 'text-[#0B72E7]',
+  },
+  {
+    id: 'contrast',
+    label: 'Контраст',
+    boxClass: 'bg-black/94 text-[#FDE047] border border-white/15 shadow-lg',
+    swatchClass: 'bg-black text-[#FDE047] border-white/30',
+    activeWordClass: 'text-white underline decoration-2 underline-offset-4',
+  },
+];
+
 function loadPlayerPrefs(): PlayerPrefs {
   const defaults: PlayerPrefs = {
     subtitleSize: 'md',
     subtitlePosition: 'bottom',
+    subtitleStyle: 'dark',
+    karaokeSubtitles: false,
     playbackRate: 1,
     subtitlesEnabled: true,
   };
@@ -75,6 +141,16 @@ function loadPlayerPrefs(): PlayerPrefs {
         parsed.subtitlePosition === 'bottom'
           ? parsed.subtitlePosition
           : 'bottom',
+      subtitleStyle:
+        parsed.subtitleStyle === 'dark' ||
+        parsed.subtitleStyle === 'outline' ||
+        parsed.subtitleStyle === 'yellow' ||
+        parsed.subtitleStyle === 'light' ||
+        parsed.subtitleStyle === 'contrast'
+          ? parsed.subtitleStyle
+          : 'dark',
+      karaokeSubtitles:
+        typeof parsed.karaokeSubtitles === 'boolean' ? parsed.karaokeSubtitles : false,
       playbackRate:
         typeof parsed.playbackRate === 'number' && parsed.playbackRate >= 0.5 && parsed.playbackRate <= 2
           ? parsed.playbackRate
@@ -107,26 +183,122 @@ function parseVttTimestamp(raw: string): number {
   return nums[0] * 3600 + nums[1] * 60 + nums[2];
 }
 
-function cleanCueText(rawLines: string[]): string {
-  const joined = rawLines
-    .join('\n')
-    .replace(/<\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3}>/g, '')
-    .replace(/<\/?[^>]+>/g, '')
+function decodeHtmlEntities(input: string): string {
+  return input
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, ' ');
+}
 
-  const deduped: string[] = [];
-  for (const line of joined.split('\n')) {
-    const clean = line.replace(/\s+/g, ' ').trim();
-    if (!clean) continue;
-    if (deduped.length > 0 && deduped[deduped.length - 1] === clean) continue;
-    deduped.push(clean);
+function buildInterpolatedTokens(plainText: string, start: number, end: number): CueWordToken[] {
+  const words = plainText.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const totalDur = Math.max(0.05, end - start);
+  const weights = words.map((w) => Math.max(2, w.length));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
+  let cursor = start;
+  return words.map((word, idx) => {
+    const share = (weights[idx] / totalWeight) * totalDur;
+    const tokStart = cursor;
+    const tokEnd = idx === words.length - 1 ? end : cursor + share;
+    cursor = tokEnd;
+    return { text: word, start: tokStart, end: tokEnd };
+  });
+}
+
+function parseCueLinesWithTimings(
+  rawLines: string[],
+  cueStart: number,
+  cueEnd: number
+): ParsedCueLine[] {
+  const inlineTsRegex = /<(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3})>/g;
+  const anyInlineTs = rawLines.some((l) => /<\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3}>/.test(l));
+
+  const parsedLines: ParsedCueLine[] = [];
+  const seenPlain = new Set<string>();
+
+  for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+    const rawLine = rawLines[lineIdx];
+    const hasLineTs = /<\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3}>/.test(rawLine);
+
+    if (!hasLineTs) {
+      const plain = decodeHtmlEntities(rawLine.replace(/<\/?[^>]+>/g, ''))
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!plain || seenPlain.has(plain)) continue;
+      seenPlain.add(plain);
+
+      // In YouTube 2-line rolling captions, the top line without timestamps was already spoken
+      const isAlreadySpokenTopLine = anyInlineTs && lineIdx < rawLines.length - 1;
+      const tokens = isAlreadySpokenTopLine
+        ? plain
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((w) => ({ text: w, start: cueStart, end: cueStart }))
+        : buildInterpolatedTokens(plain, cueStart, cueEnd);
+
+      parsedLines.push({ plainText: plain, tokens });
+      continue;
+    }
+
+    // Parse inline <HH:MM:SS.mmm> word timestamps
+    const segments: Array<{ time: number; text: string }> = [];
+    let currentTime = cueStart;
+    let lastIndex = 0;
+    inlineTsRegex.lastIndex = 0;
+    let m: RegExpExecArray | null;
+
+    while ((m = inlineTsRegex.exec(rawLine)) !== null) {
+      const before = decodeHtmlEntities(rawLine.slice(lastIndex, m.index).replace(/<\/?[^>]+>/g, ''))
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (before) {
+        segments.push({ time: currentTime, text: before });
+      }
+      const parsedTs = parseVttTimestamp(m[1]);
+      if (Number.isFinite(parsedTs)) {
+        currentTime = Math.max(cueStart, Math.min(cueEnd, parsedTs));
+      }
+      lastIndex = inlineTsRegex.lastIndex;
+    }
+
+    const tail = decodeHtmlEntities(rawLine.slice(lastIndex).replace(/<\/?[^>]+>/g, ''))
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (tail) {
+      segments.push({ time: currentTime, text: tail });
+    }
+
+    const plain = segments
+      .map((s) => s.text)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!plain || seenPlain.has(plain)) continue;
+    seenPlain.add(plain);
+
+    const tokens: CueWordToken[] = [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const nextTime = i < segments.length - 1 ? Math.max(seg.time, segments[i + 1].time) : cueEnd;
+      const segWords = seg.text.split(/\s+/).filter(Boolean);
+      if (segWords.length === 1) {
+        tokens.push({ text: segWords[0], start: seg.time, end: nextTime });
+      } else if (segWords.length > 1) {
+        tokens.push(...buildInterpolatedTokens(seg.text, seg.time, nextTime));
+      }
+    }
+
+    if (tokens.length > 0) {
+      parsedLines.push({ plainText: plain, tokens });
+    }
   }
-  return deduped.join('\n');
+
+  return parsedLines;
 }
 
 function parseWebVttCues(vttText: string): ParsedCue[] {
@@ -149,14 +321,16 @@ function parseWebVttCues(vttText: string): ParsedCue[] {
     const end = parseVttTimestamp(endToken);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
 
-    const text = cleanCueText(lines.slice(timingIdx + 1));
-    if (!text) continue;
+    const parsedLines = parseCueLinesWithTimings(lines.slice(timingIdx + 1), start, end);
+    if (parsedLines.length === 0) continue;
 
+    const text = parsedLines.map((l) => l.plainText).join('\n');
+    // Skip ultra-short YouTube 10ms scroll-transition cues when duplicating adjacent text
     if (end - start < 0.08 && cues.length > 0 && cues[cues.length - 1].text === text) {
       continue;
     }
 
-    cues.push({ start, end, text });
+    cues.push({ start, end, text, lines: parsedLines });
   }
 
   return cues;
@@ -195,8 +369,11 @@ export function OfflineVideoPlayer({
   const hideControlsTimerRef = useRef<number | null>(null);
   const lastHandledSeekNonceRef = useRef<number | null>(null);
 
-  // Touch double-tap seek state
+  // Touch & controls visibility guard refs (prevent synthetic mousemove / reveal-click races)
   const lastTouchActionAtRef = useRef<number>(0);
+  const tapStartControlsVisibleRef = useRef<boolean>(true);
+  const controlsRevealedAtRef = useRef<number>(0);
+  const controlsVisibleRef = useRef<boolean>(true);
   const lastTapRef = useRef<{ time: number; zone: 'left' | 'center' | 'right' } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
   const tapFeedbackTimerRef = useRef<number | null>(null);
@@ -216,6 +393,10 @@ export function OfflineVideoPlayer({
     side: 'left' | 'right';
     seconds: number;
   } | null>(null);
+
+  useEffect(() => {
+    controlsVisibleRef.current = controlsVisible;
+  }, [controlsVisible]);
 
   const defaultTrackFilename = useMemo(() => {
     if (subtitles.length === 0) return '';
@@ -261,18 +442,35 @@ export function OfflineVideoPlayer({
     return track ? parseWebVttCues(track.vttText) : [];
   }, [prefs.subtitlesEnabled, selectedFilename, subtitles]);
 
-  const activeCueText = useMemo(() => {
-    if (activeCues.length === 0) return '';
-    const matches: string[] = [];
+  // Smooth timer (~70ms) when karaoke mode is active so word highlights track playback smoothly
+  useEffect(() => {
+    if (!playing || !prefs.karaokeSubtitles || !prefs.subtitlesEnabled || activeCues.length === 0) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      const vid = videoRef.current;
+      if (vid && !vid.paused) {
+        setCurrentTime(vid.currentTime);
+      }
+    }, 70);
+    return () => window.clearInterval(id);
+  }, [playing, prefs.karaokeSubtitles, prefs.subtitlesEnabled, activeCues.length]);
+
+  const activeCueLines = useMemo(() => {
+    if (activeCues.length === 0) return [];
+    const lines: ParsedCueLine[] = [];
+    const seen = new Set<string>();
     for (const cue of activeCues) {
-      if (currentTime >= cue.start && currentTime <= cue.end) {
-        if (!matches.includes(cue.text)) {
-          matches.push(cue.text);
+      if (currentTime >= cue.start && currentTime < cue.end) {
+        for (const line of cue.lines) {
+          if (!seen.has(line.plainText)) {
+            seen.add(line.plainText);
+            lines.push(line);
+          }
         }
       }
     }
-    if (matches.length === 0) return '';
-    return matches.slice(-2).join('\n');
+    return lines.slice(-2);
   }, [activeCues, currentTime]);
 
   const activeChapter = useMemo(() => {
@@ -293,9 +491,17 @@ export function OfflineVideoPlayer({
     if (playing && !settingsOpen) {
       hideControlsTimerRef.current = window.setTimeout(() => {
         setControlsVisible(false);
-      }, 2600);
+      }, 2800);
     }
   }, [playing, settingsOpen]);
+
+  const hideControlsNow = useCallback(() => {
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current);
+      hideControlsTimerRef.current = null;
+    }
+    setControlsVisible(false);
+  }, []);
 
   useEffect(() => {
     scheduleHideControls();
@@ -415,7 +621,13 @@ export function OfflineVideoPlayer({
     }, 850);
   }, []);
 
-  // Touch gestures on video stage: double-tap left/right = -10s / +10s (in fullscreen & normal touch), single-tap = toggle controls
+  // Touch gestures on video stage: double-tap left/right = -10s / +10s, single-tap = toggle controls cleanly without synthetic mouse races
+  const handleStagePointerDown = (e: ReactPointerEvent<HTMLVideoElement>) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    lastTouchActionAtRef.current = Date.now();
+    tapStartControlsVisibleRef.current = controlsVisibleRef.current;
+  };
+
   const handleStagePointerUp = (e: ReactPointerEvent<HTMLVideoElement>) => {
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     lastTouchActionAtRef.current = Date.now();
@@ -453,19 +665,23 @@ export function OfflineVideoPlayer({
     }
 
     lastTapRef.current = { time: now, zone };
+    const wasVisibleAtTapStart = tapStartControlsVisibleRef.current;
+
+    const applySingleTapToggle = () => {
+      if (!wasVisibleAtTapStart) {
+        controlsRevealedAtRef.current = Date.now();
+        scheduleHideControls();
+      } else if (playing) {
+        hideControlsNow();
+      }
+    };
 
     if (zone === 'center') {
       if (singleTapTimerRef.current !== null) {
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
-      setControlsVisible((v) => {
-        if (!v) {
-          scheduleHideControls();
-          return true;
-        }
-        return false;
-      });
+      applySingleTapToggle();
       return;
     }
 
@@ -475,19 +691,13 @@ export function OfflineVideoPlayer({
     }
     singleTapTimerRef.current = window.setTimeout(() => {
       singleTapTimerRef.current = null;
-      setControlsVisible((v) => {
-        if (!v) {
-          scheduleHideControls();
-          return true;
-        }
-        return false;
-      });
-    }, 260);
+      applySingleTapToggle();
+    }, 240);
   };
 
   const handleStageMouseClick = () => {
     // Ignore synthetic click emitted after a touch pointer event
-    if (Date.now() - lastTouchActionAtRef.current < 450) return;
+    if (Date.now() - lastTouchActionAtRef.current < 800) return;
     if (settingsOpen) {
       setSettingsOpen(false);
       return;
@@ -534,6 +744,9 @@ export function OfflineVideoPlayer({
           ? 'bottom-16 sm:bottom-[68px]'
           : 'bottom-4 sm:bottom-6';
 
+  const activeSubtitleStyle =
+    SUBTITLE_STYLE_OPTIONS.find((s) => s.id === prefs.subtitleStyle) || SUBTITLE_STYLE_OPTIONS[0];
+
   const pipSupported =
     typeof document !== 'undefined' &&
     'pictureInPictureEnabled' in document &&
@@ -543,9 +756,14 @@ export function OfflineVideoPlayer({
     <div
       ref={containerRef}
       tabIndex={0}
-      onMouseMove={scheduleHideControls}
+      onMouseMove={() => {
+        // Ignore synthetic mousemove emitted by touch taps
+        if (Date.now() - lastTouchActionAtRef.current < 800) return;
+        scheduleHideControls();
+      }}
       onMouseLeave={() => {
-        if (playing && !settingsOpen) setControlsVisible(false);
+        if (Date.now() - lastTouchActionAtRef.current < 800) return;
+        if (playing && !settingsOpen) hideControlsNow();
       }}
       onKeyDown={(e) => {
         if (e.key === ' ' || e.key.toLowerCase() === 'k') {
@@ -576,10 +794,11 @@ export function OfflineVideoPlayer({
         poster={poster}
         playsInline
         preload="metadata"
+        onPointerDown={handleStagePointerDown}
         onPointerUp={handleStagePointerUp}
         onClick={handleStageMouseClick}
         onDoubleClick={() => {
-          if (Date.now() - lastTouchActionAtRef.current < 450) return;
+          if (Date.now() - lastTouchActionAtRef.current < 800) return;
           toggleFullscreen();
         }}
         onPlay={() => setPlaying(true)}
@@ -629,15 +848,44 @@ export function OfflineVideoPlayer({
         </div>
       )}
 
-      {/* Centered Custom Subtitle Overlay (Top / Middle / Bottom presets) */}
-      {activeCueText && (
+      {/* Centered Custom Subtitle Overlay (Styles + Optional Karaoke + Position presets) */}
+      {activeCueLines.length > 0 && (
         <div
           className={`pointer-events-none absolute inset-x-4 flex justify-center transition-all duration-200 z-20 ${subtitlePositionClass}`}
         >
           <div
-            className={`max-w-[90%] sm:max-w-[78%] px-3 py-1.5 rounded-lg bg-black/78 text-white font-medium text-center leading-snug whitespace-pre-line shadow-lg ${subtitleSizeClass}`}
+            style={
+              activeSubtitleStyle.boxTextShadow
+                ? { textShadow: activeSubtitleStyle.boxTextShadow }
+                : undefined
+            }
+            className={`max-w-[90%] sm:max-w-[78%] px-3 py-1.5 rounded-lg font-medium text-center leading-snug ${activeSubtitleStyle.boxClass} ${subtitleSizeClass}`}
           >
-            {activeCueText}
+            {activeCueLines.map((line, lineIdx) => (
+              <div key={`${lineIdx}-${line.plainText}`}>
+                {prefs.karaokeSubtitles
+                  ? line.tokens.map((tok, tokIdx) => {
+                      const isSpoken = currentTime >= tok.start;
+                      const isCurrent = currentTime >= tok.start && currentTime < tok.end;
+                      return (
+                        <span
+                          key={`${tokIdx}-${tok.text}`}
+                          className={`transition-opacity duration-75 ${
+                            isCurrent
+                              ? `opacity-100 font-semibold ${activeSubtitleStyle.activeWordClass}`
+                              : isSpoken
+                                ? 'opacity-100'
+                                : 'opacity-45'
+                          }`}
+                        >
+                          {tokIdx > 0 ? ' ' : ''}
+                          {tok.text}
+                        </span>
+                      );
+                    })
+                  : line.plainText}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -653,6 +901,8 @@ export function OfflineVideoPlayer({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              // Ignore synthetic click from the exact tap that just revealed controls
+              if (Date.now() - controlsRevealedAtRef.current < 420) return;
               togglePlay();
             }}
             aria-label={playing ? 'Пауза' : 'Воспроизвести видео'}
@@ -667,11 +917,11 @@ export function OfflineVideoPlayer({
         </div>
       )}
 
-      {/* Settings Popover (Speed, Subtitle track, Size, Position) */}
+      {/* Settings Popover (Speed, Subtitle track, Style, Karaoke, Size, Position) */}
       {settingsOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute right-3 bottom-14 z-30 w-64 max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-xl bg-[#16181D]/95 backdrop-blur-md border border-white/15 text-white shadow-2xl p-3 space-y-3 text-[12px]"
+          className="absolute right-3 bottom-14 z-30 w-72 max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-xl bg-[#16181D]/95 backdrop-blur-md border border-white/15 text-white shadow-2xl p-3 space-y-3 text-[12px]"
         >
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
@@ -730,6 +980,67 @@ export function OfflineVideoPlayer({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
+                  Стиль субтитров
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {SUBTITLE_STYLE_OPTIONS.map((st) => {
+                    const active = prefs.subtitleStyle === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        title={st.label}
+                        onClick={() => setPrefs((p) => ({ ...p, subtitleStyle: st.id }))}
+                        className={`flex flex-col items-center gap-0.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[#0B72E7] bg-[#0B72E7]/20'
+                            : 'border-white/10 bg-white/5 hover:bg-white/15'
+                        }`}
+                      >
+                        <span
+                          className={`w-7 h-5 rounded text-[11px] font-semibold flex items-center justify-center border ${st.swatchClass}`}
+                        >
+                          Аа
+                        </span>
+                        <span className="text-[9.5px] leading-none text-white/80 truncate max-w-full px-0.5">
+                          {st.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="text-[11.5px] text-white/85">Прогресс слов (караоке)</span>
+                <div className="grid grid-cols-2 gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPrefs((p) => ({ ...p, karaokeSubtitles: false }))}
+                    className={`h-6 px-2 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                      !prefs.karaokeSubtitles
+                        ? 'bg-[#0B72E7] text-white'
+                        : 'bg-white/10 hover:bg-white/20 text-white/80'
+                    }`}
+                  >
+                    Выкл
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrefs((p) => ({ ...p, karaokeSubtitles: true }))}
+                    className={`h-6 px-2 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                      prefs.karaokeSubtitles
+                        ? 'bg-[#0B72E7] text-white'
+                        : 'bg-white/10 hover:bg-white/20 text-white/80'
+                    }`}
+                  >
+                    Вкл
+                  </button>
                 </div>
               </div>
 
@@ -795,6 +1106,12 @@ export function OfflineVideoPlayer({
 
       {/* Bottom Gradient & Control Bar */}
       <div
+        onClickCapture={(e) => {
+          if (Date.now() - controlsRevealedAtRef.current < 420) {
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }}
         onClick={(e) => e.stopPropagation()}
         className={`absolute inset-x-0 bottom-0 z-20 pt-8 pb-2 px-3 bg-gradient-to-t from-black/88 via-black/48 to-transparent transition-opacity duration-200 ${
           controlsVisible || !playing || settingsOpen

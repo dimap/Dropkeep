@@ -211,7 +211,7 @@ const BookmarkItem = memo(function BookmarkItem({
   const { icon: TypeIcon, label: typeLabel } = getBookmarkTypeMeta(bm.type);
   const hasBtn = (id: CardButtonId) => cardButtons.includes(id);
   const colorOpt = getCardColorOption(bm.card_color);
-  const hasCustomColor = isLocalItem && Boolean(bm.card_color);
+  const hasCustomColor = Boolean(bm.card_color);
   const todoItems = isTodo ? bm.todo_items || [] : [];
   const todoSummary = isTodo ? getTodoSummary(todoItems) : null;
 
@@ -955,7 +955,11 @@ const BookmarkItem = memo(function BookmarkItem({
           )}
           {isTodo && renderTodoListPreview(3)}
           {!isLocalItem && displayFields.note && bm.note && (
-            <p className="text-[12.5px] text-[#4B5563] dark:text-[#C4C9D4] bg-[#F4F5F7] dark:bg-[#2A2C32] rounded px-2 py-1 line-clamp-2">
+            <p
+              className={`text-[12.5px] text-[#4B5563] dark:text-[#C4C9D4] rounded px-2 py-1 line-clamp-2 ${
+                hasCustomColor ? colorOpt.subtleSurfaceClass : 'bg-[#F4F5F7] dark:bg-[#2A2C32]'
+              }`}
+            >
               {bm.note}
             </p>
           )}
@@ -1061,6 +1065,7 @@ const BookmarkItem = memo(function BookmarkItem({
     return (
       <article
         draggable
+        data-card-color={hasCustomColor ? 'true' : undefined}
         onDragStart={(e) => handleDragStart(e, bm.id)}
         onClick={canOpenDirectly ? undefined : () => onSelectBookmark(bm)}
         className={`dk-card relative group rounded-lg border transition-colors overflow-hidden flex flex-col cursor-pointer ${cardSurfaceClass}`}
@@ -1076,7 +1081,13 @@ const BookmarkItem = memo(function BookmarkItem({
         )}
 
         {displayFields.cover && (
-          <div className="relative z-10 pointer-events-none aspect-[16/10] w-full overflow-hidden border-b border-[#ECEEF2] dark:border-[#30333A]">
+          <div
+            className={`relative z-10 pointer-events-none aspect-[16/10] w-full overflow-hidden border-b ${
+              hasCustomColor
+                ? 'border-black/8 dark:border-white/10'
+                : 'border-[#ECEEF2] dark:border-[#30333A]'
+            }`}
+          >
             <BookmarkCover
               cover={bm.cover}
               title={bm.title}
@@ -1112,7 +1123,11 @@ const BookmarkItem = memo(function BookmarkItem({
             </p>
           )}
           {displayFields.note && bm.note && (
-            <p className="text-[12px] text-[#4B5563] dark:text-[#C4C9D4] bg-[#F4F5F7] dark:bg-[#2E3138] rounded px-2 py-1 line-clamp-2">
+            <p
+              className={`text-[12px] text-[#4B5563] dark:text-[#C4C9D4] rounded px-2 py-1 line-clamp-2 ${
+                hasCustomColor ? colorOpt.subtleSurfaceClass : 'bg-[#F4F5F7] dark:bg-[#2E3138]'
+              }`}
+            >
               {bm.note}
             </p>
           )}
@@ -1359,6 +1374,7 @@ const BookmarkItem = memo(function BookmarkItem({
   return (
     <article
       draggable
+      data-card-color={hasCustomColor ? 'true' : undefined}
       onDragStart={(e) => handleDragStart(e, bm.id)}
       onClick={canOpenDirectly ? undefined : () => onSelectBookmark(bm)}
       className={`dk-card relative group rounded-lg border overflow-hidden cursor-pointer transition-colors ${masonrySurfaceClass}`}
@@ -1374,7 +1390,13 @@ const BookmarkItem = memo(function BookmarkItem({
       )}
 
       {displayFields.cover && (
-        <div className="relative z-10 pointer-events-none w-full border-b border-[#ECEEF2] dark:border-[#30333A]">
+        <div
+          className={`relative z-10 pointer-events-none w-full border-b ${
+            hasCustomColor
+              ? 'border-black/8 dark:border-white/10'
+              : 'border-[#ECEEF2] dark:border-[#30333A]'
+          }`}
+        >
           <BookmarkCover
             cover={bm.cover}
             title={bm.title}
@@ -1411,7 +1433,11 @@ const BookmarkItem = memo(function BookmarkItem({
           </p>
         )}
         {displayFields.note && bm.note && (
-          <p className="text-[12px] text-[#4B5563] dark:text-[#C4C9D4] bg-[#F4F5F7] dark:bg-[#2E3138] rounded px-2 py-1 line-clamp-2">
+          <p
+            className={`text-[12px] text-[#4B5563] dark:text-[#C4C9D4] rounded px-2 py-1 line-clamp-2 ${
+              hasCustomColor ? colorOpt.subtleSurfaceClass : 'bg-[#F4F5F7] dark:bg-[#2E3138]'
+            }`}
+          >
             {bm.note}
           </p>
         )}
