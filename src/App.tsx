@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Search, Sparkles, X } from 'lucide-react';
+import { Github, Loader2, Search, Sparkles, X } from 'lucide-react';
 import { api } from './api';
 import { AddBookmarkModal, type AddModalMode, type BookmarkDraft } from './components/AddBookmarkModal';
 import { AuthGate } from './components/AuthGate';
 import { BookmarkViews, type BulkRefreshProgress } from './components/BookmarkViews';
 import { CollectionModal } from './components/CollectionModal';
+import { GitHubFeedPanel } from './components/GitHubFeedPanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PdfViewerModal } from './components/PdfViewerModal';
@@ -19,6 +20,10 @@ import type {
   Bookmark,
   Collection,
   DisplayFields,
+  GitHubFeedData,
+  GitHubReleaseItem,
+  GitHubRepoInfo,
+  GitHubSyncStatus,
   NavScope,
   SmartFilter,
   SmartStats,
@@ -48,6 +53,8 @@ const EMPTY_STATS: SmartStats = {
   articles: 0,
   videos: 0,
   youtube: 0,
+  github: 0,
+  githubUnread: 0,
   images: 0,
   links: 0,
   documents: 0,
@@ -75,6 +82,7 @@ const FILTER_TITLES: Record<SmartFilter, string> = {
   article: 'Статьи',
   video: 'Видео',
   youtube: 'Видео YouTube',
+  github: 'GitHub',
   image: 'Изображения',
   link: 'Ссылки',
   document: 'Документы',
@@ -357,6 +365,32 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [youtubeModalBookmark, setYoutubeModalBookmark] = useState<Bookmark | null>(null);
 
+  // GitHub Release Tracker State
+  const [githubPanelOpen, setGithubPanelOpen] = useState<boolean>(() => {
+    if (initialNav.activeFilter !== 'github') return false;
+    return typeof window === 'undefined' || window.innerWidth >= 1024;
+  });
+  const [selectedGitHubBookmark, setSelectedGitHubBookmark] = useState<Bookmark | null>(null);
+  const [githubFeed, setGithubFeed] = useState<GitHubFeedData | null>(null);
+  const [githubFeedLoading, setGithubFeedLoading] = useState(false);
+  const [githubUnreadOnly, setGithubUnreadOnly] = useState(false);
+  const [githubRepoDetails, setGithubRepoDetails] = useState<{
+    bookmarkId: string;
+    repo: GitHubRepoInfo | null;
+    releases: GitHubReleaseItem[];
+  } | null>(null);
+  const [githubRepoLoading, setGithubRepoLoading] = useState(false);
+  const [githubSingleSyncing, setGithubSingleSyncing] = useState(false);
+  const [githubSyncStatus, setGithubSyncStatus] = useState<GitHubSyncStatus>({
+    running: false,
+    total: 0,
+    completed: 0,
+    newReleases: 0,
+    errors: 0,
+    lastSyncedAt: null,
+  });
+  const wasGithubSyncRunningRef = useRef(false);
+
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addModalMode, setAddModalMode] = useState<AddModalMode>('single');
@@ -502,6 +536,7 @@ export default function App() {
       setBookmarks(items);
       setSelectedIds([]);
       setActiveBookmark((curr) => (curr ? items.find((b) => b.id === curr.id) || null : null));
+      setSelectedGitHubBookmark((curr) => (curr ? items.find((b) => b.id === curr.id) || null : null));
       setYoutubeModalBookmark((curr) => (curr ? items.find((b) => b.id === curr.id) || curr : null));
     } catch (err) {
       if ((err as { status?: number }).status === 401) {
@@ -629,6 +664,8 @@ export default function App() {
           setSettingsModalOpen(false);
         } else if (activeBookmark) {
           setActiveBookmark(null);
+        } else if (activeFilter === 'github' && selectedGitHubBookmark) {
+          setSelectedGitHubBookmark(null);
         }
         return;
       }
@@ -655,11 +692,97 @@ export default function App() {
     settingsModalOpen,
     activeBookmark,
     activeFilter,
+    selectedGitHubBookmark,
+  ]);
+
+  const loadGitHubFeed = useCallback(async () => {
+    setGithubFeedLoading(true);
+    try {
+      const data = await api.getGitHubFeed({ unreadOnly: githubUnreadOnly, limit: 200 });
+      setGithubFeed(data);
+      setGithubSyncStatus(data.syncStatus);
+    } catch {
+      // ignore transient error
+    } finally {
+      setGithubFeedLoading(false);
+    }
+  }, [githubUnreadOnly]);
+
+  const loadGitHubRepoDetails = useCallback(
+    async (bm: Bookmark, refresh = false) => {
+      setGithubRepoLoading(true);
+      try {
+        const res = await api.getGitHubRepoDetails({ bookmarkId: bm.id, refresh });
+        setGithubRepoDetails({
+          bookmarkId: bm.id,
+          repo: res.repo,
+          releases: res.releases,
+        });
+        setGithubSyncStatus(res.syncStatus);
+        void loadGitHubFeed();
+        void loadWorkspace();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Не удалось загрузить данные репозитория');
+      } finally {
+        setGithubRepoLoading(false);
+      }
+    },
+    [loadGitHubFeed, loadWorkspace, showToast]
+  );
+
+  useEffect(() => {
+    if (!authStatus?.authenticated || activeFilter !== 'github') return;
+    void loadGitHubFeed();
+  }, [authStatus?.authenticated, activeFilter, loadGitHubFeed]);
+
+  useEffect(() => {
+    if (!authStatus?.authenticated || !githubSyncStatus.running) {
+      if (wasGithubSyncRunningRef.current && !githubSyncStatus.running) {
+        wasGithubSyncRunningRef.current = false;
+        void loadGitHubFeed();
+        void loadWorkspace();
+        if (selectedGitHubBookmark) {
+          void loadGitHubRepoDetails(selectedGitHubBookmark, false);
+        }
+        if (githubSyncStatus.total > 0) {
+          showToast(
+            githubSyncStatus.newReleases > 0
+              ? `Проверено репозиториев: ${githubSyncStatus.completed}. Новых релизов: ${githubSyncStatus.newReleases}`
+              : `Репозитории проверены (${githubSyncStatus.completed}), новых релизов нет`
+          );
+        }
+      }
+      return;
+    }
+
+    wasGithubSyncRunningRef.current = true;
+    const timer = window.setInterval(() => {
+      void api
+        .getGitHubSyncStatus()
+        .then((nextStatus) => {
+          setGithubSyncStatus(nextStatus);
+        })
+        .catch(() => {});
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, [
+    authStatus?.authenticated,
+    githubSyncStatus.running,
+    githubSyncStatus.completed,
+    githubSyncStatus.total,
+    githubSyncStatus.newReleases,
+    loadGitHubFeed,
+    loadWorkspace,
+    selectedGitHubBookmark,
+    loadGitHubRepoDetails,
   ]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([loadWorkspace(), loadBookmarks()]);
-  }, [loadWorkspace, loadBookmarks]);
+    if (activeFilter === 'github') {
+      void loadGitHubFeed();
+    }
+  }, [loadWorkspace, loadBookmarks, activeFilter, loadGitHubFeed]);
 
   const handleSelectScope = useCallback((nextScope: NavScope, collectionId: string | null = null) => {
     setScope(nextScope);
@@ -668,6 +791,9 @@ export default function App() {
     setActiveTag(null);
     setSmartSearchMeta(null);
     setSmartSearchError('');
+    setGithubPanelOpen(false);
+    setSelectedGitHubBookmark(null);
+    setGithubRepoDetails(null);
   }, []);
 
   const handleSelectFilter = useCallback((filter: SmartFilter) => {
@@ -677,6 +803,18 @@ export default function App() {
     setActiveCollectionId(null);
     setSmartSearchMeta(null);
     setSmartSearchError('');
+    if (filter === 'github') {
+      setActiveBookmark(null);
+      setYoutubeModalBookmark(null);
+      setSelectedGitHubBookmark(null);
+      setGithubRepoDetails(null);
+      const isDesktop = typeof window === 'undefined' || window.innerWidth >= 1024;
+      setGithubPanelOpen(isDesktop);
+    } else {
+      setGithubPanelOpen(false);
+      setSelectedGitHubBookmark(null);
+      setGithubRepoDetails(null);
+    }
   }, []);
 
   const handleSelectTag = useCallback((tag: string) => {
@@ -686,6 +824,9 @@ export default function App() {
     setActiveCollectionId(null);
     setSmartSearchMeta(null);
     setSmartSearchError('');
+    setGithubPanelOpen(false);
+    setSelectedGitHubBookmark(null);
+    setGithubRepoDetails(null);
   }, []);
 
   const handleToggleFavorite = useCallback(
@@ -693,6 +834,7 @@ export default function App() {
       const updated = await api.updateBookmark(bm.id, { is_favorite: !bm.is_favorite });
       setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? updated : item)));
       setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
+      setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? updated : curr));
       setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? updated : curr));
       loadWorkspace();
     },
@@ -724,6 +866,7 @@ export default function App() {
         const updated = await api.createPdfSnapshot(bm.id);
         setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? updated : item)));
         setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
+        setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setPdfViewerBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         showToast('Офлайн-копия сохранена');
         loadWorkspace();
@@ -743,6 +886,7 @@ export default function App() {
         const updated = await api.deletePdfSnapshot(bm.id);
         setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? updated : item)));
         setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
+        setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setPdfViewerBookmark((curr) => (curr?.id === bm.id ? null : curr));
         showToast('Офлайн-копия удалена');
         loadWorkspace();
@@ -759,6 +903,7 @@ export default function App() {
     async (bm: Bookmark) => {
       await api.deleteBookmark(bm.id, false);
       setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
+      setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? null : curr));
       setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
       showToast('Перемещено в корзину');
       refreshAll();
@@ -770,6 +915,7 @@ export default function App() {
     async (bm: Bookmark) => {
       await api.updateBookmark(bm.id, { is_trashed: false });
       setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
+      setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? null : curr));
       setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
       showToast('Закладка восстановлена');
       refreshAll();
@@ -782,6 +928,7 @@ export default function App() {
       const runDelete = async () => {
         await api.deleteBookmark(bm.id, true);
         setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
+        setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? null : curr));
         setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
         showToast('Закладка удалена');
         await refreshAll();
@@ -851,15 +998,150 @@ export default function App() {
     [refreshAll, showToast]
   );
 
-  const handleSelectBookmark = useCallback((bm: Bookmark) => {
-    if (isYouTubeUrl(bm.url)) {
-      setActiveBookmark(null);
-      setYoutubeModalBookmark(bm);
-      return;
+  const handleSelectBookmark = useCallback(
+    (bm: Bookmark) => {
+      if (activeFilter === 'github') {
+        setActiveBookmark(null);
+        setYoutubeModalBookmark(null);
+        setSelectedGitHubBookmark(bm);
+        setGithubPanelOpen(true);
+        setGithubRepoDetails(null);
+        void loadGitHubRepoDetails(bm, false);
+        return;
+      }
+      if (isYouTubeUrl(bm.url)) {
+        setActiveBookmark(null);
+        setYoutubeModalBookmark(bm);
+        return;
+      }
+      setActiveBookmark(bm);
+      setInspectorMode(bm.type === 'note' || bm.type === 'todo' ? 'preview' : 'edit');
+    },
+    [activeFilter, loadGitHubRepoDetails]
+  );
+
+  const handleSelectGitHubBookmarkById = useCallback(
+    async (bookmarkId: string) => {
+      const existing = bookmarks.find((b) => b.id === bookmarkId);
+      if (existing) {
+        handleSelectBookmark(existing);
+        return;
+      }
+      try {
+        const fetched = await api.getBookmark(bookmarkId);
+        handleSelectBookmark(fetched);
+      } catch {
+        // ignore if bookmark no longer exists
+      }
+    },
+    [bookmarks, handleSelectBookmark]
+  );
+
+  const handleSyncAllGitHub = useCallback(async () => {
+    try {
+      const res = await api.syncGitHubReleases();
+      setGithubSyncStatus(res.syncStatus);
+      if (!res.syncStatus.running) {
+        await loadGitHubFeed();
+        await loadWorkspace();
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Не удалось запустить проверку релизов');
     }
-    setActiveBookmark(bm);
-    setInspectorMode(bm.type === 'note' || bm.type === 'todo' ? 'preview' : 'edit');
+  }, [loadGitHubFeed, loadWorkspace, showToast]);
+
+  const handleCancelGitHubSync = useCallback(async () => {
+    try {
+      const status = await api.cancelGitHubSync();
+      setGithubSyncStatus(status);
+    } catch {
+      // ignore
+    }
   }, []);
+
+  const handleSyncSingleGitHubRepo = useCallback(
+    async (bm: Bookmark) => {
+      setGithubSingleSyncing(true);
+      try {
+        const res = await api.syncGitHubReleases({ bookmarkId: bm.id });
+        if (res.repo !== undefined && res.releases) {
+          setGithubRepoDetails({
+            bookmarkId: bm.id,
+            repo: res.repo,
+            releases: res.releases,
+          });
+        }
+        setGithubSyncStatus(res.syncStatus);
+        void loadGitHubFeed();
+        void loadWorkspace();
+        if (res.error) {
+          showToast(res.error);
+        } else if ((res.newReleases || 0) > 0) {
+          showToast(`Найдено новых релизов: ${res.newReleases}`);
+        } else {
+          showToast('Релизы и данные проекта обновлены');
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Не удалось обновить репозиторий');
+      } finally {
+        setGithubSingleSyncing(false);
+      }
+    },
+    [loadGitHubFeed, loadWorkspace, showToast]
+  );
+
+  const handleMarkGitHubReleaseRead = useCallback(
+    async (releaseId: string, isRead: boolean) => {
+      setGithubFeed((prev) =>
+        prev
+          ? {
+              ...prev,
+              releases: prev.releases.map((r) => (r.id === releaseId ? { ...r, is_read: isRead } : r)),
+            }
+          : prev
+      );
+      setGithubRepoDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              releases: prev.releases.map((r) => (r.id === releaseId ? { ...r, is_read: isRead } : r)),
+            }
+          : prev
+      );
+      try {
+        await api.markGitHubReleaseRead(releaseId, isRead);
+        void loadGitHubFeed();
+        void loadWorkspace();
+      } catch {
+        void loadGitHubFeed();
+      }
+    },
+    [loadGitHubFeed, loadWorkspace]
+  );
+
+  const handleMarkAllGitHubRead = useCallback(
+    async (repoKey?: string) => {
+      try {
+        await api.markAllGitHubReleasesRead(repoKey ? { repoKey } : undefined);
+        await Promise.all([loadGitHubFeed(), loadWorkspace()]);
+        if (selectedGitHubBookmark) {
+          setGithubRepoDetails((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  repo: prev.repo ? { ...prev.repo, unread_count: 0 } : prev.repo,
+                  releases: prev.releases.map((r) => ({ ...r, is_read: true })),
+                }
+              : prev
+          );
+        }
+        showToast('Отмечено прочитанным');
+      } catch {
+        showToast('Не удалось обновить статус прочтения');
+      }
+    },
+    [loadGitHubFeed, loadWorkspace, selectedGitHubBookmark, showToast]
+  );
 
   const handleEditBookmark = useCallback((bm: Bookmark) => {
     setYoutubeModalBookmark(null);
@@ -1160,6 +1442,15 @@ export default function App() {
     return copy;
   }, [tags, preferences.tagSort]);
 
+  const githubRepoByKey = useMemo(() => {
+    if (!githubFeed?.repos?.length) return undefined;
+    const map: Record<string, GitHubRepoInfo> = {};
+    for (const r of githubFeed.repos) {
+      map[r.repo_key] = r;
+    }
+    return map;
+  }, [githubFeed]);
+
   if (!authStatus) {
     return (
       <div className="h-screen flex items-center justify-center bg-white dark:bg-[#202124] text-[13px] text-[#8B929E]">
@@ -1355,26 +1646,44 @@ export default function App() {
 
         {/* Active Secondary Filter Bar (when tag or smart filter is active alongside a collection) */}
         {(activeFilter || activeTag) && (
-          <div className="px-4 lg:px-6 py-2 border-b border-[#ECEEF2] dark:border-[#2B2D32] flex items-center gap-3 text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3] bg-[#FAFBFD] dark:bg-[#1D1E22] shrink-0">
-            <span>Активные фильтры:</span>
-            {activeFilter && (
+          <div className="px-4 lg:px-6 py-2 border-b border-[#ECEEF2] dark:border-[#2B2D32] flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3] bg-[#FAFBFD] dark:bg-[#1D1E22] shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <span>Активные фильтры:</span>
+              {activeFilter && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectFilter('')}
+                  className="inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium"
+                >
+                  <span>{FILTER_TITLES[activeFilter]}</span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {activeTag && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTag(null)}
+                  className="inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium"
+                >
+                  <span>#{activeTag}</span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {activeFilter === 'github' && (!githubPanelOpen || Boolean(activeBookmark)) && (
               <button
                 type="button"
-                onClick={() => setActiveFilter('')}
-                className="inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium"
+                onClick={() => {
+                  setActiveBookmark(null);
+                  setGithubPanelOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0 cursor-pointer"
               >
-                <span>{FILTER_TITLES[activeFilter]}</span>
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-            {activeTag && (
-              <button
-                type="button"
-                onClick={() => setActiveTag(null)}
-                className="inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium"
-              >
-                <span>#{activeTag}</span>
-                <X className="w-3.5 h-3.5" />
+                <Github className="w-3.5 h-3.5" />
+                <span>
+                  Лента релизов{(stats.githubUnread || 0) > 0 ? ` (${stats.githubUnread})` : ''}
+                </span>
               </button>
             )}
           </div>
@@ -1393,11 +1702,15 @@ export default function App() {
           showTypeBadge={preferences.showTypeBadge}
           scope={scope}
           loading={loading || smartSearchLoading}
-          activeBookmarkId={activeBookmark?.id || null}
+          activeBookmarkId={
+            activeBookmark?.id || (activeFilter === 'github' ? selectedGitHubBookmark?.id || null : null)
+          }
           selectedIds={selectedIds}
           savingPdfId={savingPdfId}
           refreshingIds={refreshingIds}
           bulkRefreshProgress={bulkRefreshProgress}
+          preferSelectOnClick={activeFilter === 'github'}
+          githubRepoByKey={activeFilter === 'github' ? githubRepoByKey : undefined}
           onSelectBookmark={handleSelectBookmark}
           onEditBookmark={handleEditBookmark}
           onToggleSelectId={handleToggleSelectId}
@@ -1425,7 +1738,7 @@ export default function App() {
       </main>
 
       {/* Right Split-View Inspector & Reader Panel */}
-      {activeBookmark && (
+      {activeBookmark ? (
         <InspectorPanel
           bookmark={activeBookmark}
           collections={collections}
@@ -1438,6 +1751,7 @@ export default function App() {
           onClose={() => setActiveBookmark(null)}
           onUpdated={(updated) => {
             setActiveBookmark(updated);
+            setSelectedGitHubBookmark((curr) => (curr?.id === updated.id ? updated : curr));
             setYoutubeModalBookmark((curr) => (curr?.id === updated.id ? updated : curr));
             setBookmarks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
             loadWorkspace();
@@ -1455,6 +1769,44 @@ export default function App() {
           onRestore={handleRestoreBookmark}
           onDeletePermanent={handleDeletePermanent}
         />
+      ) : (
+        activeFilter === 'github' &&
+        githubPanelOpen && (
+          <GitHubFeedPanel
+            selectedBookmark={selectedGitHubBookmark}
+            releases={githubFeed?.releases || []}
+            repos={githubFeed?.repos || []}
+            repoDetails={
+              selectedGitHubBookmark && githubRepoDetails?.bookmarkId === selectedGitHubBookmark.id
+                ? {
+                    repo: githubRepoDetails.repo,
+                    releases: githubRepoDetails.releases,
+                  }
+                : null
+            }
+            loadingFeed={githubFeedLoading}
+            loadingRepoDetails={githubRepoLoading}
+            syncStatus={githubSyncStatus}
+            singleSyncing={githubSingleSyncing}
+            totalUnread={githubFeed?.totalUnread ?? stats.githubUnread ?? 0}
+            trackedRepoCount={githubFeed?.trackedRepoCount ?? stats.github}
+            unreadOnly={githubUnreadOnly}
+            onUnreadOnlyChange={setGithubUnreadOnly}
+            onSyncAll={handleSyncAllGitHub}
+            onCancelSync={handleCancelGitHubSync}
+            onSyncSingleRepo={handleSyncSingleGitHubRepo}
+            onMarkReleaseRead={handleMarkGitHubReleaseRead}
+            onMarkAllRead={handleMarkAllGitHubRead}
+            onSelectBookmarkById={handleSelectGitHubBookmarkById}
+            onClearSelectedBookmark={() => {
+              setSelectedGitHubBookmark(null);
+              setGithubRepoDetails(null);
+            }}
+            onEditBookmark={handleEditBookmark}
+            onClickTag={handleSelectTag}
+            onClose={() => setGithubPanelOpen(false)}
+          />
+        )
       )}
 
       {/* YouTube Player & yt-dlp Download Popup Modal */}

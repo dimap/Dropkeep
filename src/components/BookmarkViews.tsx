@@ -32,11 +32,19 @@ import type {
   Collection,
   DisplayFields,
   FallbackCoverStyle,
+  GitHubRepoInfo,
   NavScope,
   TodoItem,
   ViewMode,
 } from '../types';
-import { formatBytes, formatShortDate, getBookmarkTypeMeta, isSafeExternalHref, isYouTubeUrl } from '../utils/icons';
+import {
+  formatBytes,
+  formatShortDate,
+  getBookmarkTypeMeta,
+  isSafeExternalHref,
+  isYouTubeUrl,
+  parseGitHubRepoKey,
+} from '../utils/icons';
 import {
   formatTodoItemsForAi,
   getCardColorOption,
@@ -111,6 +119,8 @@ interface BookmarkViewsProps {
   savingPdfId: string | null;
   refreshingIds: string[];
   bulkRefreshProgress: BulkRefreshProgress | null;
+  preferSelectOnClick?: boolean;
+  githubRepoByKey?: Record<string, GitHubRepoInfo>;
   onSelectBookmark: (bookmark: Bookmark) => void;
   onEditBookmark: (bookmark: Bookmark) => void;
   onToggleSelectId: (id: string) => void;
@@ -151,6 +161,8 @@ interface BookmarkItemProps {
   isSavingPdf: boolean;
   isRefreshing: boolean;
   hasSelection: boolean;
+  preferSelectOnClick?: boolean;
+  githubRepoInfo?: GitHubRepoInfo;
   onSelectBookmark: (bookmark: Bookmark) => void;
   onEditBookmark: (bookmark: Bookmark) => void;
   onToggleSelectId: (id: string) => void;
@@ -186,6 +198,8 @@ const BookmarkItem = memo(function BookmarkItem({
   isSavingPdf,
   isRefreshing,
   hasSelection,
+  preferSelectOnClick = false,
+  githubRepoInfo,
   onSelectBookmark,
   onEditBookmark,
   onToggleSelectId,
@@ -205,7 +219,8 @@ const BookmarkItem = memo(function BookmarkItem({
   const isYouTube = !isLocalItem && isYouTubeUrl(bm.url);
   const hasNoteImage = isNote && Boolean(bm.cover);
   const safeHref = !isLocalItem && isSafeExternalHref(bm.url);
-  const canOpenDirectly = !isLocalItem && !isYouTube && !isTrash && safeHref && clickAction !== 'inspector';
+  const canOpenDirectly =
+    !preferSelectOnClick && !isLocalItem && !isYouTube && !isTrash && safeHref && clickAction !== 'inspector';
   const linkTarget = clickAction === 'same_tab' ? undefined : '_blank';
   const formattedDate = formatShortDate(bm.created_at);
   const { icon: TypeIcon, label: typeLabel } = getBookmarkTypeMeta(bm.type);
@@ -813,6 +828,27 @@ const BookmarkItem = memo(function BookmarkItem({
                 </span>
               </>
             )}
+            {!isLocalItem && githubRepoInfo && (githubRepoInfo.latest_release_tag || githubRepoInfo.unread_count > 0) && (
+              <>
+                {sep()}
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  {githubRepoInfo.unread_count > 0 && (
+                    <span
+                      title={`Новых релизов: ${githubRepoInfo.unread_count}`}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
+                      {githubRepoInfo.unread_count}
+                    </span>
+                  )}
+                  {githubRepoInfo.latest_release_tag && (
+                    <span className="font-mono text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3] truncate max-w-[110px]">
+                      {githubRepoInfo.latest_release_tag}
+                    </span>
+                  )}
+                </span>
+              </>
+            )}
           </>
         )}
         {showHighlightCount && (
@@ -1271,6 +1307,25 @@ const BookmarkItem = memo(function BookmarkItem({
           </span>
         )}
 
+        {displayFields.info && !isLocalItem && githubRepoInfo && (githubRepoInfo.latest_release_tag || githubRepoInfo.unread_count > 0) && (
+          <span className="relative z-10 pointer-events-none hidden sm:inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+            {githubRepoInfo.unread_count > 0 && (
+              <span
+                title={`Новых релизов: ${githubRepoInfo.unread_count}`}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
+                {githubRepoInfo.unread_count}
+              </span>
+            )}
+            {githubRepoInfo.latest_release_tag && (
+              <span className="font-mono text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3] truncate max-w-[100px]">
+                {githubRepoInfo.latest_release_tag}
+              </span>
+            )}
+          </span>
+        )}
+
         {displayFields.info && (
           <>
             <span className="relative z-10 pointer-events-none hidden sm:inline text-[12px] text-[#7A828F] dark:text-[#8E96A4] truncate max-w-[150px] shrink-0">
@@ -1470,6 +1525,8 @@ export const BookmarkViews = memo(function BookmarkViews({
   savingPdfId,
   refreshingIds,
   bulkRefreshProgress,
+  preferSelectOnClick = false,
+  githubRepoByKey,
   onSelectBookmark,
   onEditBookmark,
   onToggleSelectId,
@@ -1876,7 +1933,9 @@ export const BookmarkViews = memo(function BookmarkViews({
             <div className={`flex items-start gap-4 ${columnCount === 1 ? 'max-w-[740px]' : ''}`}>
               {masonryColumns.map((colItems, colIdx) => (
                 <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-4">
-                  {colItems.map((bm) => (
+                  {colItems.map((bm) => {
+                    const repoKey = githubRepoByKey ? parseGitHubRepoKey(bm.url) : null;
+                    return (
                     <BookmarkItem
                       key={bm.id}
                       bm={bm}
@@ -1894,6 +1953,8 @@ export const BookmarkViews = memo(function BookmarkViews({
                       isSavingPdf={savingPdfId === bm.id}
                       isRefreshing={refreshingSet.has(bm.id)}
                       hasSelection={hasSelection}
+                      preferSelectOnClick={preferSelectOnClick}
+                      githubRepoInfo={repoKey && githubRepoByKey ? githubRepoByKey[repoKey] : undefined}
                       onSelectBookmark={onSelectBookmark}
                       onEditBookmark={onEditBookmark}
                       onToggleSelectId={onToggleSelectId}
@@ -1907,7 +1968,8 @@ export const BookmarkViews = memo(function BookmarkViews({
                       onDeletePermanent={onDeletePermanent}
                       onClickTag={onClickTag}
                     />
-                  ))}
+                    );
+                  })}
                 </div>
               ))}
             </div>
@@ -1921,7 +1983,9 @@ export const BookmarkViews = memo(function BookmarkViews({
                     : 'divide-y divide-[#ECEEF2] dark:divide-[#2B2D32]'
               }
             >
-              {visibleBookmarks.map((bm) => (
+              {visibleBookmarks.map((bm) => {
+                const repoKey = githubRepoByKey ? parseGitHubRepoKey(bm.url) : null;
+                return (
                 <BookmarkItem
                   key={bm.id}
                   bm={bm}
@@ -1939,6 +2003,8 @@ export const BookmarkViews = memo(function BookmarkViews({
                   isSavingPdf={savingPdfId === bm.id}
                   isRefreshing={refreshingSet.has(bm.id)}
                   hasSelection={hasSelection}
+                  preferSelectOnClick={preferSelectOnClick}
+                  githubRepoInfo={repoKey && githubRepoByKey ? githubRepoByKey[repoKey] : undefined}
                   onSelectBookmark={onSelectBookmark}
                   onEditBookmark={onEditBookmark}
                   onToggleSelectId={onToggleSelectId}
@@ -1952,7 +2018,8 @@ export const BookmarkViews = memo(function BookmarkViews({
                   onDeletePermanent={onDeletePermanent}
                   onClickTag={onClickTag}
                 />
-              ))}
+                );
+              })}
             </div>
           )}
 

@@ -9,12 +9,21 @@ import {
   getTotalSnapshotsSizeBytes,
   removeSnapshotFile,
 } from './snapshot.ts';
+import {
+  isGitHubRepoUrl,
+  parseGitHubRepoUrl,
+  type FetchedGitHubRelease,
+  type FetchedGitHubRepoMeta,
+  type ParsedGitHubRepo,
+} from './github.ts';
 import type {
   ApiTokenRecord,
   BookmarkRecord,
   BookmarkType,
   CardColor,
   CollectionRecord,
+  GitHubReleaseRecord,
+  GitHubRepoInfo,
   HighlightColor,
   HighlightRecord,
   LinkCheckData,
@@ -42,6 +51,9 @@ db.function('ulower', (val: unknown) =>
 );
 db.function('is_youtube_url', (val: unknown) =>
   typeof val === 'string' && isYouTubeUrl(val) ? 1 : 0
+);
+db.function('is_github_repo_url', (val: unknown) =>
+  typeof val === 'string' && isGitHubRepoUrl(val) ? 1 : 0
 );
 
 db.exec(`
@@ -102,12 +114,52 @@ db.exec(`
     last_used_at TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS github_repos (
+    repo_key TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    stars INTEGER NOT NULL DEFAULT 0,
+    forks INTEGER NOT NULL DEFAULT 0,
+    language TEXT NOT NULL DEFAULT '',
+    license TEXT NOT NULL DEFAULT '',
+    homepage TEXT NOT NULL DEFAULT '',
+    topics TEXT NOT NULL DEFAULT '[]',
+    avatar_url TEXT NOT NULL DEFAULT '',
+    default_branch TEXT NOT NULL DEFAULT '',
+    pushed_at TEXT,
+    etag TEXT NOT NULL DEFAULT '',
+    last_checked_at TEXT,
+    meta_fetched_at TEXT,
+    last_error TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS github_releases (
+    id TEXT PRIMARY KEY,
+    repo_key TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    tag_name TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    is_prerelease INTEGER NOT NULL DEFAULT 0,
+    published_at TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    fetched_at TEXT NOT NULL,
+    UNIQUE(repo_key, external_id)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_bookmarks_collection ON bookmarks(collection_id);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_trashed ON bookmarks(is_trashed);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_url ON bookmarks(url);
   CREATE INDEX IF NOT EXISTS idx_tags_tag ON bookmark_tags(tag);
   CREATE INDEX IF NOT EXISTS idx_highlights_bookmark ON highlights(bookmark_id);
   CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
+  CREATE INDEX IF NOT EXISTS idx_github_releases_repo_pub ON github_releases(repo_key, published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_github_releases_pub ON github_releases(published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_github_releases_read ON github_releases(is_read);
 `);
 
 // Safe online schema migration for offline PDF snapshots
@@ -861,6 +913,8 @@ export function listBookmarks(params: {
   if (params.filterType) {
     if (params.filterType === 'youtube') {
       conditions.push('is_youtube_url(b.url) = 1');
+    } else if (params.filterType === 'github') {
+      conditions.push('is_github_repo_url(b.url) = 1');
     } else if (VALID_BOOKMARK_TYPES.includes(params.filterType as BookmarkType)) {
       conditions.push('b.type = ?');
       bindings.push(params.filterType);
@@ -913,6 +967,8 @@ export function listBookmarks(params: {
         }
       } else if (lowerToken === 'is:youtube') {
         conditions.push('is_youtube_url(b.url) = 1');
+      } else if (lowerToken === 'is:github') {
+        conditions.push('is_github_repo_url(b.url) = 1');
       } else if (lowerToken === 'is:favorite' || lowerToken === 'is:fav') {
         conditions.push('b.is_favorite = 1');
       } else if (lowerToken === 'is:untagged') {
@@ -1487,6 +1543,8 @@ export function getSmartStats(): {
   articles: number;
   videos: number;
   youtube: number;
+  github: number;
+  githubUnread: number;
   images: number;
   links: number;
   documents: number;
@@ -1514,6 +1572,20 @@ export function getSmartStats(): {
     dbSizeBytes = 0;
   }
 
+  const trackedRepos = listTrackedGitHubRepos();
+  let githubUnread = 0;
+  if (trackedRepos.length > 0) {
+    const trackedKeys = new Set(trackedRepos.map((r) => r.parsed.repoKey));
+    const unreadRows = db
+      .prepare('SELECT repo_key, COUNT(*) as c FROM github_releases WHERE is_read = 0 GROUP BY repo_key')
+      .all() as Array<{ repo_key: string; c: number }>;
+    for (const row of unreadRows) {
+      if (trackedKeys.has(row.repo_key)) {
+        githubUnread += Number(row.c || 0);
+      }
+    }
+  }
+
   return {
     all: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0'),
     unsorted: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND collection_id IS NULL'),
@@ -1522,6 +1594,8 @@ export function getSmartStats(): {
     articles: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'article'"),
     videos: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'video'"),
     youtube: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND is_youtube_url(url) = 1'),
+    github: q('SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND is_github_repo_url(url) = 1'),
+    githubUnread,
     images: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'image'"),
     links: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'link'"),
     documents: q("SELECT COUNT(*) as c FROM bookmarks WHERE is_trashed = 0 AND type = 'document'"),
@@ -1549,3 +1623,437 @@ export function getSmartStats(): {
     dbPath: DB_PATH,
   };
 }
+
+// --- GitHub Repositories & Releases ---
+
+export interface TrackedGitHubRepoEntry {
+  parsed: ParsedGitHubRepo;
+  bookmarkIds: string[];
+  primaryBookmarkId: string;
+  primaryBookmarkTitle: string;
+}
+
+export function listTrackedGitHubRepos(): TrackedGitHubRepoEntry[] {
+  const rows = db
+    .prepare(
+      'SELECT id, title, url FROM bookmarks WHERE is_trashed = 0 AND is_github_repo_url(url) = 1 ORDER BY created_at DESC'
+    )
+    .all() as Array<{ id: string; title: string; url: string }>;
+
+  const map = new Map<string, TrackedGitHubRepoEntry>();
+  for (const row of rows) {
+    const parsed = parseGitHubRepoUrl(row.url);
+    if (!parsed) continue;
+    const existing = map.get(parsed.repoKey);
+    if (existing) {
+      existing.bookmarkIds.push(row.id);
+    } else {
+      map.set(parsed.repoKey, {
+        parsed,
+        bookmarkIds: [row.id],
+        primaryBookmarkId: row.id,
+        primaryBookmarkTitle: String(row.title || parsed.fullName),
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+function parseTopicsJson(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.map((item) => String(item).trim()).filter(Boolean).slice(0, 12)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function ensureGitHubRepoRow(parsed: ParsedGitHubRepo): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO github_repos (repo_key, owner, repo, full_name)
+     VALUES (?, ?, ?, ?)`
+  ).run(parsed.repoKey, parsed.owner, parsed.repo, parsed.fullName);
+}
+
+export function getGitHubRepoRow(repoKey: string): {
+  repo_key: string;
+  owner: string;
+  repo: string;
+  full_name: string;
+  description: string;
+  stars: number;
+  forks: number;
+  language: string;
+  license: string;
+  homepage: string;
+  topics: string[];
+  avatar_url: string;
+  default_branch: string;
+  pushed_at: string | null;
+  etag: string;
+  last_checked_at: string | null;
+  meta_fetched_at: string | null;
+  last_error: string;
+} | null {
+  const row = db
+    .prepare('SELECT * FROM github_repos WHERE repo_key = ?')
+    .get(repoKey.toLowerCase()) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    repo_key: String(row.repo_key),
+    owner: String(row.owner),
+    repo: String(row.repo),
+    full_name: String(row.full_name),
+    description: String(row.description || ''),
+    stars: Number(row.stars || 0),
+    forks: Number(row.forks || 0),
+    language: String(row.language || ''),
+    license: String(row.license || ''),
+    homepage: String(row.homepage || ''),
+    topics: parseTopicsJson(row.topics),
+    avatar_url: String(row.avatar_url || ''),
+    default_branch: String(row.default_branch || ''),
+    pushed_at: row.pushed_at ? String(row.pushed_at) : null,
+    etag: String(row.etag || ''),
+    last_checked_at: row.last_checked_at ? String(row.last_checked_at) : null,
+    meta_fetched_at: row.meta_fetched_at ? String(row.meta_fetched_at) : null,
+    last_error: String(row.last_error || ''),
+  };
+}
+
+export function updateGitHubRepoSyncState(
+  parsed: ParsedGitHubRepo,
+  input: { etag?: string; lastCheckedAt?: string; lastError?: string }
+): void {
+  ensureGitHubRepoRow(parsed);
+  const now = input.lastCheckedAt || new Date().toISOString();
+  db.prepare(
+    `UPDATE github_repos
+     SET etag = COALESCE(?, etag),
+         last_checked_at = ?,
+         last_error = ?
+     WHERE repo_key = ?`
+  ).run(
+    input.etag !== undefined ? input.etag : null,
+    now,
+    (input.lastError || '').slice(0, 400),
+    parsed.repoKey
+  );
+}
+
+export function upsertGitHubRepoMeta(
+  parsed: ParsedGitHubRepo,
+  meta: FetchedGitHubRepoMeta
+): void {
+  ensureGitHubRepoRow(parsed);
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE github_repos
+     SET owner = ?,
+         repo = ?,
+         full_name = ?,
+         description = ?,
+         stars = ?,
+         forks = ?,
+         language = ?,
+         license = ?,
+         homepage = ?,
+         topics = ?,
+         avatar_url = ?,
+         default_branch = ?,
+         pushed_at = COALESCE(?, pushed_at),
+         meta_fetched_at = ?
+     WHERE repo_key = ?`
+  ).run(
+    meta.owner,
+    meta.repo,
+    meta.fullName,
+    meta.description.slice(0, 1000),
+    Math.max(0, Math.round(meta.stars)),
+    Math.max(0, Math.round(meta.forks)),
+    meta.language.slice(0, 60),
+    meta.license.slice(0, 60),
+    meta.homepage.slice(0, 500),
+    JSON.stringify(meta.topics.slice(0, 12)),
+    meta.avatarUrl.slice(0, 500),
+    meta.defaultBranch.slice(0, 60),
+    meta.pushedAt,
+    now,
+    parsed.repoKey
+  );
+}
+
+const FIRST_SYNC_UNREAD_WINDOW_MS = 14 * 24 * 3600 * 1000;
+
+export function upsertGitHubReleases(
+  parsed: ParsedGitHubRepo,
+  releases: FetchedGitHubRelease[]
+): { insertedUnread: number; totalProcessed: number } {
+  ensureGitHubRepoRow(parsed);
+  if (!releases.length) {
+    return { insertedUnread: 0, totalProcessed: 0 };
+  }
+
+  const repoRow = db
+    .prepare('SELECT last_checked_at FROM github_repos WHERE repo_key = ?')
+    .get(parsed.repoKey) as { last_checked_at: string | null } | undefined;
+  const existingCount = (
+    db.prepare('SELECT COUNT(*) as c FROM github_releases WHERE repo_key = ?').get(parsed.repoKey) as {
+      c: number;
+    }
+  ).c;
+
+  // On the very first sync of a repo, avoid flooding the user with years of historical releases:
+  // mark at most the 1 newest release published in the last 14 days as unread, and mark older history as read.
+  const isInitialSync = !repoRow?.last_checked_at && existingCount === 0;
+  const sorted = [...releases].sort(
+    (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
+  );
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+
+  const findExisting = db.prepare(
+    'SELECT id FROM github_releases WHERE repo_key = ? AND external_id = ?'
+  );
+  const insertStmt = db.prepare(
+    `INSERT INTO github_releases
+      (id, repo_key, external_id, tag_name, title, body, url, author, is_prerelease, published_at, is_read, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const updateStmt = db.prepare(
+    `UPDATE github_releases
+     SET tag_name = ?,
+         title = ?,
+         body = ?,
+         url = ?,
+         author = ?,
+         is_prerelease = ?,
+         published_at = ?,
+         fetched_at = ?
+     WHERE id = ?`
+  );
+
+  let insertedUnread = 0;
+  const tx = db.transaction(() => {
+    sorted.forEach((rel, idx) => {
+      const existing = findExisting.get(parsed.repoKey, rel.externalId) as { id: string } | undefined;
+      if (existing) {
+        updateStmt.run(
+          rel.tagName,
+          rel.title,
+          rel.body,
+          rel.url,
+          rel.author,
+          rel.isPrerelease ? 1 : 0,
+          rel.publishedAt,
+          nowIso,
+          existing.id
+        );
+        return;
+      }
+
+      let markAsRead = 0;
+      if (isInitialSync) {
+        const pubMs = Date.parse(rel.publishedAt);
+        const isRecent = Number.isFinite(pubMs) && now - pubMs <= FIRST_SYNC_UNREAD_WINDOW_MS;
+        markAsRead = idx === 0 && isRecent ? 0 : 1;
+      }
+
+      if (markAsRead === 0) {
+        insertedUnread += 1;
+      }
+
+      insertStmt.run(
+        crypto.randomUUID(),
+        parsed.repoKey,
+        rel.externalId,
+        rel.tagName,
+        rel.title,
+        rel.body,
+        rel.url,
+        rel.author,
+        rel.isPrerelease ? 1 : 0,
+        rel.publishedAt,
+        markAsRead,
+        nowIso
+      );
+    });
+  });
+
+  tx();
+  return { insertedUnread, totalProcessed: sorted.length };
+}
+
+export function getGitHubFeed(options?: {
+  repoKey?: string;
+  unreadOnly?: boolean;
+  limit?: number;
+}): {
+  releases: GitHubReleaseRecord[];
+  repos: GitHubRepoInfo[];
+  totalUnread: number;
+  trackedRepoCount: number;
+} {
+  const tracked = listTrackedGitHubRepos();
+  const trackedByKey = new Map(tracked.map((t) => [t.parsed.repoKey, t]));
+  const targetRepoKey = options?.repoKey ? options.repoKey.trim().toLowerCase() : '';
+
+  if (tracked.length === 0) {
+    return { releases: [], repos: [], totalUnread: 0, trackedRepoCount: 0 };
+  }
+
+  const repoRows = db.prepare('SELECT * FROM github_repos').all() as Array<Record<string, unknown>>;
+  const repoRowByKey = new Map(repoRows.map((r) => [String(r.repo_key), r]));
+
+  const statsRows = db
+    .prepare(
+      `SELECT repo_key,
+              SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) AS unread_count,
+              MAX(published_at) AS latest_at
+       FROM github_releases
+       GROUP BY repo_key`
+    )
+    .all() as Array<{ repo_key: string; unread_count: number; latest_at: string | null }>;
+  const statsByKey = new Map(statsRows.map((s) => [s.repo_key, s]));
+
+  const latestTagRows = db
+    .prepare(
+      `SELECT r1.repo_key, r1.tag_name, r1.title, r1.published_at
+       FROM github_releases r1
+       INNER JOIN (
+         SELECT repo_key, MAX(published_at) AS max_pub
+         FROM github_releases
+         GROUP BY repo_key
+       ) r2 ON r1.repo_key = r2.repo_key AND r1.published_at = r2.max_pub`
+    )
+    .all() as Array<{ repo_key: string; tag_name: string; title: string; published_at: string }>;
+  const latestTagByKey = new Map<string, { tag: string; at: string }>();
+  for (const row of latestTagRows) {
+    if (!latestTagByKey.has(row.repo_key)) {
+      latestTagByKey.set(row.repo_key, {
+        tag: row.tag_name || row.title,
+        at: row.published_at,
+      });
+    }
+  }
+
+  let totalUnread = 0;
+  const repos: GitHubRepoInfo[] = tracked.map((entry) => {
+    const dbRepo = repoRowByKey.get(entry.parsed.repoKey);
+    const st = statsByKey.get(entry.parsed.repoKey);
+    const latest = latestTagByKey.get(entry.parsed.repoKey);
+    const unread = Number(st?.unread_count || 0);
+    totalUnread += unread;
+    return {
+      repo_key: entry.parsed.repoKey,
+      owner: dbRepo ? String(dbRepo.owner) : entry.parsed.owner,
+      repo: dbRepo ? String(dbRepo.repo) : entry.parsed.repo,
+      full_name: dbRepo ? String(dbRepo.full_name) : entry.parsed.fullName,
+      canonical_url: entry.parsed.canonicalUrl,
+      description: dbRepo ? String(dbRepo.description || '') : '',
+      stars: dbRepo ? Number(dbRepo.stars || 0) : 0,
+      forks: dbRepo ? Number(dbRepo.forks || 0) : 0,
+      language: dbRepo ? String(dbRepo.language || '') : '',
+      license: dbRepo ? String(dbRepo.license || '') : '',
+      homepage: dbRepo ? String(dbRepo.homepage || '') : '',
+      topics: dbRepo ? parseTopicsJson(dbRepo.topics) : [],
+      avatar_url: dbRepo ? String(dbRepo.avatar_url || '') : '',
+      default_branch: dbRepo ? String(dbRepo.default_branch || '') : '',
+      pushed_at: dbRepo?.pushed_at ? String(dbRepo.pushed_at) : null,
+      etag: dbRepo ? String(dbRepo.etag || '') : '',
+      last_checked_at: dbRepo?.last_checked_at ? String(dbRepo.last_checked_at) : null,
+      meta_fetched_at: dbRepo?.meta_fetched_at ? String(dbRepo.meta_fetched_at) : null,
+      last_error: dbRepo ? String(dbRepo.last_error || '') : '',
+      bookmark_ids: entry.bookmarkIds,
+      unread_count: unread,
+      latest_release_tag: latest?.tag || '',
+      latest_release_at: latest?.at || null,
+    };
+  });
+
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+  if (targetRepoKey) {
+    conditions.push('repo_key = ?');
+    bindings.push(targetRepoKey);
+  }
+  if (options?.unreadOnly) {
+    conditions.push('is_read = 0');
+  }
+  const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const limit = Math.max(1, Math.min(400, Number(options?.limit || 200)));
+
+  const rawReleases = db
+    .prepare(`SELECT * FROM github_releases ${whereClause} ORDER BY published_at DESC LIMIT ?`)
+    .all(...bindings, limit * 2) as Array<Record<string, unknown>>;
+
+  const releases: GitHubReleaseRecord[] = [];
+  for (const row of rawReleases) {
+    const repoKey = String(row.repo_key);
+    const trackedEntry = trackedByKey.get(repoKey);
+    if (!trackedEntry) continue;
+    releases.push({
+      id: String(row.id),
+      repo_key: repoKey,
+      full_name: trackedEntry.parsed.fullName,
+      canonical_url: trackedEntry.parsed.canonicalUrl,
+      tag_name: String(row.tag_name || ''),
+      title: String(row.title || ''),
+      body: String(row.body || ''),
+      url: String(row.url || trackedEntry.parsed.canonicalUrl),
+      author: String(row.author || ''),
+      is_prerelease: Boolean(row.is_prerelease),
+      published_at: String(row.published_at),
+      is_read: Boolean(row.is_read),
+      fetched_at: String(row.fetched_at),
+      bookmark_id: trackedEntry.primaryBookmarkId,
+      bookmark_title: trackedEntry.primaryBookmarkTitle,
+    });
+    if (releases.length >= limit) break;
+  }
+
+  return {
+    releases,
+    repos,
+    totalUnread,
+    trackedRepoCount: tracked.length,
+  };
+}
+
+export function markGitHubReleaseRead(id: string, isRead = true): boolean {
+  return (
+    db.prepare('UPDATE github_releases SET is_read = ? WHERE id = ?').run(isRead ? 1 : 0, id).changes >
+    0
+  );
+}
+
+export function markAllGitHubReleasesRead(repoKey?: string): number {
+  const tracked = listTrackedGitHubRepos();
+  if (tracked.length === 0) return 0;
+
+  if (repoKey && repoKey.trim()) {
+    return db
+      .prepare('UPDATE github_releases SET is_read = 1 WHERE repo_key = ? AND is_read = 0')
+      .run(repoKey.trim().toLowerCase()).changes;
+  }
+
+  const activeKeys = new Set(tracked.map((t) => t.parsed.repoKey));
+  const unreadRows = db
+    .prepare('SELECT DISTINCT repo_key FROM github_releases WHERE is_read = 0')
+    .all() as Array<{ repo_key: string }>;
+  const stmt = db.prepare('UPDATE github_releases SET is_read = 1 WHERE repo_key = ? AND is_read = 0');
+  let total = 0;
+  const tx = db.transaction(() => {
+    for (const row of unreadRows) {
+      if (activeKeys.has(row.repo_key)) {
+        total += stmt.run(row.repo_key).changes;
+      }
+    }
+  });
+  tx();
+  return total;
+}
+

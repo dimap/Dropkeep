@@ -50,12 +50,18 @@ import {
   deleteTag,
   emptyTrash,
   ensureCollectionPath,
+  ensureGitHubRepoRow,
   getBookmarkById,
+  getGitHubFeed,
+  getGitHubRepoRow,
   getSmartStats,
   listApiTokens,
   listBookmarks,
   listCollections,
   listTags,
+  listTrackedGitHubRepos,
+  markAllGitHubReleasesRead,
+  markGitHubReleaseRead,
   renameTag,
   updateBookmark,
   updateBookmarkAiSummary,
@@ -63,8 +69,18 @@ import {
   updateBookmarkSnapshot,
   updateBookmarkVideo,
   updateCollection,
+  updateGitHubRepoSyncState,
+  upsertGitHubReleases,
+  upsertGitHubRepoMeta,
 } from './server/db.ts';
 import { buildExtensionZipBuffer } from './server/extensionZip.ts';
+import {
+  fetchGitHubReleasesForRepo,
+  fetchGitHubRepoMeta,
+  isGitHubTokenConfigured,
+  parseGitHubRepoUrl,
+  type ParsedGitHubRepo,
+} from './server/github.ts';
 import {
   exportBookmarksCsv,
   exportNetscapeHtml,
@@ -98,7 +114,13 @@ import {
   getSnapshotFileInfo,
   removeSnapshotFile,
 } from './server/snapshot.ts';
-import type { BookmarkType, CardColor, HighlightColor, TodoItem } from './server/types.ts';
+import type {
+  BookmarkType,
+  CardColor,
+  GitHubSyncStatus,
+  HighlightColor,
+  TodoItem,
+} from './server/types.ts';
 import {
   checkYtDlpAvailability,
   getSubtitleFileInfo,
@@ -329,6 +351,7 @@ async function startServer(): Promise<void> {
         scraperProxy: getScraperProxyInfo(),
       },
       aiConfigured: getAiStatus().configured,
+      githubTokenConfigured: isGitHubTokenConfigured(),
     });
   });
 
@@ -1683,6 +1706,331 @@ async function startServer(): Promise<void> {
     res.setHeader('Content-Disposition', 'attachment; filename="dropkeep-bookmarks.html"');
     res.send(exportNetscapeHtml(collections, bookmarks));
   });
+
+  // --- GitHub Release Tracker & Repo Info ---
+  let githubSyncStatus: GitHubSyncStatus = {
+    running: false,
+    total: 0,
+    completed: 0,
+    newReleases: 0,
+    errors: 0,
+    lastSyncedAt: null,
+  };
+  let githubSyncCancelRequested = false;
+
+  async function syncSingleGitHubRepo(
+    parsed: ParsedGitHubRepo,
+    options?: { force?: boolean; refreshMeta?: boolean }
+  ): Promise<{ insertedUnread: number; error: string | null }> {
+    ensureGitHubRepoRow(parsed);
+    const existingRow = getGitHubRepoRow(parsed.repoKey);
+    let insertedUnread = 0;
+    let errorMessage: string | null = null;
+
+    try {
+      const feedRes = await fetchGitHubReleasesForRepo(parsed, {
+        etag: options?.force ? undefined : existingRow?.etag || undefined,
+      });
+
+      if (!feedRes.notModified) {
+        const upserted = upsertGitHubReleases(parsed, feedRes.releases);
+        insertedUnread = upserted.insertedUnread;
+      }
+
+      updateGitHubRepoSyncState(parsed, {
+        etag: feedRes.etag || existingRow?.etag || '',
+        lastCheckedAt: new Date().toISOString(),
+        lastError: '',
+      });
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : 'Не удалось получить релизы';
+      updateGitHubRepoSyncState(parsed, {
+        lastCheckedAt: new Date().toISOString(),
+        lastError: errorMessage,
+      });
+    }
+
+    const metaStale =
+      !existingRow?.meta_fetched_at ||
+      Date.now() - Date.parse(existingRow.meta_fetched_at) > 12 * 3600 * 1000;
+    if (options?.refreshMeta || (isGitHubTokenConfigured() && metaStale)) {
+      try {
+        const meta = await fetchGitHubRepoMeta(parsed);
+        if (meta) {
+          upsertGitHubRepoMeta(parsed, meta);
+        }
+      } catch {
+        // Metadata enrichment failure is non-fatal
+      }
+    }
+
+    return { insertedUnread, error: errorMessage };
+  }
+
+  function startBulkGitHubSync(options?: { onlyStaleMinutes?: number }): GitHubSyncStatus {
+    if (githubSyncStatus.running) {
+      return githubSyncStatus;
+    }
+
+    const allTracked = listTrackedGitHubRepos();
+    const staleMs =
+      options?.onlyStaleMinutes && options.onlyStaleMinutes > 0
+        ? options.onlyStaleMinutes * 60 * 1000
+        : 0;
+
+    const targets = staleMs
+      ? allTracked.filter((entry) => {
+          const row = getGitHubRepoRow(entry.parsed.repoKey);
+          if (!row?.last_checked_at) return true;
+          const ts = Date.parse(row.last_checked_at);
+          return !Number.isFinite(ts) || Date.now() - ts >= staleMs;
+        })
+      : allTracked;
+
+    if (targets.length === 0) {
+      githubSyncStatus = {
+        ...githubSyncStatus,
+        running: false,
+        total: 0,
+        completed: 0,
+        newReleases: 0,
+        errors: 0,
+        lastSyncedAt: new Date().toISOString(),
+      };
+      return githubSyncStatus;
+    }
+
+    githubSyncCancelRequested = false;
+    githubSyncStatus = {
+      running: true,
+      total: targets.length,
+      completed: 0,
+      newReleases: 0,
+      errors: 0,
+      lastSyncedAt: githubSyncStatus.lastSyncedAt,
+    };
+
+    void (async () => {
+      let cursor = 0;
+      const concurrency = Math.min(3, targets.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (!githubSyncCancelRequested) {
+          const idx = cursor++;
+          if (idx >= targets.length) break;
+          const entry = targets[idx];
+          const res = await syncSingleGitHubRepo(entry.parsed, {
+            force: false,
+            refreshMeta: false,
+          });
+          githubSyncStatus = {
+            ...githubSyncStatus,
+            completed: githubSyncStatus.completed + 1,
+            newReleases: githubSyncStatus.newReleases + res.insertedUnread,
+            errors: githubSyncStatus.errors + (res.error ? 1 : 0),
+          };
+        }
+      });
+
+      await Promise.all(workers);
+
+      githubSyncStatus = {
+        ...githubSyncStatus,
+        running: false,
+        lastSyncedAt: new Date().toISOString(),
+      };
+    })();
+
+    return githubSyncStatus;
+  }
+
+  app.get('/api/github/feed', (req, res) => {
+    let repoKey = typeof req.query.repoKey === 'string' ? req.query.repoKey.trim().toLowerCase() : '';
+    const bookmarkId = typeof req.query.bookmarkId === 'string' ? req.query.bookmarkId.trim() : '';
+
+    if (bookmarkId && !repoKey) {
+      const bm = getBookmarkById(bookmarkId);
+      if (bm) {
+        const parsed = parseGitHubRepoUrl(bm.url);
+        if (parsed) repoKey = parsed.repoKey;
+      }
+    }
+
+    const unreadOnly = req.query.unreadOnly === 'true' || req.query.unreadOnly === '1';
+    const limit = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 200;
+
+    const feed = getGitHubFeed({
+      repoKey: repoKey || undefined,
+      unreadOnly,
+      limit: Number.isFinite(limit) ? limit : 200,
+    });
+
+    res.json({
+      ...feed,
+      tokenConfigured: isGitHubTokenConfigured(),
+      syncStatus: githubSyncStatus,
+    });
+  });
+
+  app.get('/api/github/repo', async (req, res) => {
+    const bookmarkId = typeof req.query.bookmarkId === 'string' ? req.query.bookmarkId.trim() : '';
+    const rawRepoKey = typeof req.query.repoKey === 'string' ? req.query.repoKey.trim() : '';
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
+    let parsed: ParsedGitHubRepo | null = null;
+    if (bookmarkId) {
+      const bm = getBookmarkById(bookmarkId);
+      if (!bm) {
+        res.status(404).json({ error: 'Закладка не найдена' });
+        return;
+      }
+      parsed = parseGitHubRepoUrl(bm.url);
+      if (!parsed) {
+        res.status(400).json({ error: 'Ссылка не указывает на репозиторий GitHub' });
+        return;
+      }
+    } else if (rawRepoKey) {
+      parsed = parseGitHubRepoUrl(`https://github.com/${rawRepoKey}`);
+    }
+
+    if (!parsed) {
+      res.status(400).json({ error: 'Укажите bookmarkId или repoKey' });
+      return;
+    }
+
+    ensureGitHubRepoRow(parsed);
+    const existingRow = getGitHubRepoRow(parsed.repoKey);
+    const metaMissingOrStale =
+      forceRefresh ||
+      !existingRow?.meta_fetched_at ||
+      Date.now() - Date.parse(existingRow.meta_fetched_at) > 12 * 3600 * 1000;
+    const releasesMissing = forceRefresh || !existingRow?.last_checked_at;
+
+    if (releasesMissing) {
+      await syncSingleGitHubRepo(parsed, {
+        force: forceRefresh,
+        refreshMeta: metaMissingOrStale,
+      });
+    } else if (metaMissingOrStale) {
+      try {
+        const meta = await fetchGitHubRepoMeta(parsed);
+        if (meta) {
+          upsertGitHubRepoMeta(parsed, meta);
+        }
+      } catch {
+        // Keep existing cached meta if GitHub fetch fails
+      }
+    }
+
+    const feed = getGitHubFeed({ repoKey: parsed.repoKey, limit: 50 });
+    const repo = feed.repos.find((r) => r.repo_key === parsed.repoKey) || null;
+
+    res.json({
+      repo,
+      releases: feed.releases,
+      totalUnread: feed.totalUnread,
+      tokenConfigured: isGitHubTokenConfigured(),
+      syncStatus: githubSyncStatus,
+    });
+  });
+
+  app.post('/api/github/sync', async (req, res) => {
+    const bookmarkId = typeof req.body?.bookmarkId === 'string' ? req.body.bookmarkId.trim() : '';
+    const rawRepoKey = typeof req.body?.repoKey === 'string' ? req.body.repoKey.trim() : '';
+
+    if (bookmarkId || rawRepoKey) {
+      let parsed: ParsedGitHubRepo | null = null;
+      if (bookmarkId) {
+        const bm = getBookmarkById(bookmarkId);
+        if (!bm) {
+          res.status(404).json({ error: 'Закладка не найдена' });
+          return;
+        }
+        parsed = parseGitHubRepoUrl(bm.url);
+      } else {
+        parsed = parseGitHubRepoUrl(`https://github.com/${rawRepoKey}`);
+      }
+
+      if (!parsed) {
+        res.status(400).json({ error: 'Некорректный репозиторий GitHub' });
+        return;
+      }
+
+      const result = await syncSingleGitHubRepo(parsed, { force: true, refreshMeta: true });
+      const feed = getGitHubFeed({ repoKey: parsed.repoKey, limit: 50 });
+      const repo = feed.repos.find((r) => r.repo_key === parsed.repoKey) || null;
+      res.json({
+        mode: 'single',
+        newReleases: result.insertedUnread,
+        error: result.error,
+        repo,
+        releases: feed.releases,
+        totalUnread: feed.totalUnread,
+        syncStatus: githubSyncStatus,
+      });
+      return;
+    }
+
+    const status = startBulkGitHubSync();
+    res.status(status.running ? 202 : 200).json({
+      mode: 'bulk',
+      syncStatus: status,
+    });
+  });
+
+  app.get('/api/github/sync/status', (_req, res) => {
+    res.json(githubSyncStatus);
+  });
+
+  app.post('/api/github/sync/cancel', (_req, res) => {
+    githubSyncCancelRequested = true;
+    res.json(githubSyncStatus);
+  });
+
+  app.post('/api/github/releases/:id/read', (req, res) => {
+    const isRead = req.body?.is_read !== false;
+    const ok = markGitHubReleaseRead(req.params.id, isRead);
+    if (!ok) {
+      res.status(404).json({ error: 'Релиз не найден' });
+      return;
+    }
+    const stats = getSmartStats();
+    res.json({ ok: true, is_read: isRead, totalUnread: stats.githubUnread });
+  });
+
+  app.post('/api/github/releases/read-all', (req, res) => {
+    let repoKey = typeof req.body?.repoKey === 'string' ? req.body.repoKey.trim().toLowerCase() : '';
+    const bookmarkId = typeof req.body?.bookmarkId === 'string' ? req.body.bookmarkId.trim() : '';
+
+    if (bookmarkId && !repoKey) {
+      const bm = getBookmarkById(bookmarkId);
+      if (bm) {
+        const parsed = parseGitHubRepoUrl(bm.url);
+        if (parsed) repoKey = parsed.repoKey;
+      }
+    }
+
+    const marked = markAllGitHubReleasesRead(repoKey || undefined);
+    const stats = getSmartStats();
+    res.json({ marked, totalUnread: stats.githubUnread });
+  });
+
+  // Gentle periodic background sync for GitHub releases (default every 6h)
+  const rawSyncInterval = Number(process.env.GITHUB_SYNC_INTERVAL_MINUTES ?? 360);
+  const syncIntervalMinutes = Number.isFinite(rawSyncInterval) ? Math.max(0, rawSyncInterval) : 360;
+  if (syncIntervalMinutes > 0) {
+    const initialTimer = setTimeout(() => {
+      startBulkGitHubSync({ onlyStaleMinutes: syncIntervalMinutes });
+    }, 90_000);
+    initialTimer.unref();
+
+    const intervalTimer = setInterval(
+      () => {
+        startBulkGitHubSync({ onlyStaleMinutes: syncIntervalMinutes });
+      },
+      Math.max(15, syncIntervalMinutes) * 60 * 1000
+    );
+    intervalTimer.unref();
+  }
 
   // --- Serve Frontend ---
   const publicDir = path.resolve(__dirname, 'public');

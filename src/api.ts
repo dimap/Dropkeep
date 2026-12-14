@@ -12,6 +12,9 @@ import type {
   CardColor,
   Collection,
   CorsSettings,
+  GitHubFeedData,
+  GitHubRepoDetailsData,
+  GitHubSyncStatus,
   Highlight,
   HighlightColor,
   LinkCheckData,
@@ -548,4 +551,54 @@ export const api = {
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
+
+  // GitHub Release Tracker
+  getGitHubFeed: (params?: { repoKey?: string; bookmarkId?: string; unreadOnly?: boolean; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.repoKey) qs.set('repoKey', params.repoKey);
+    if (params?.bookmarkId) qs.set('bookmarkId', params.bookmarkId);
+    if (params?.unreadOnly) qs.set('unreadOnly', 'true');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<GitHubFeedData>(`/api/github/feed${suffix}`);
+  },
+  getGitHubRepoDetails: (params: { bookmarkId?: string; repoKey?: string; refresh?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params.bookmarkId) qs.set('bookmarkId', params.bookmarkId);
+    if (params.repoKey) qs.set('repoKey', params.repoKey);
+    if (params.refresh) qs.set('refresh', '1');
+    return apiFetch<GitHubRepoDetailsData>(`/api/github/repo?${qs.toString()}`);
+  },
+  syncGitHubReleases: (payload?: { bookmarkId?: string; repoKey?: string }) =>
+    apiFetch<{
+      mode: 'single' | 'bulk';
+      newReleases?: number;
+      error?: string | null;
+      repo?: GitHubRepoDetailsData['repo'];
+      releases?: GitHubRepoDetailsData['releases'];
+      totalUnread?: number;
+      syncStatus: GitHubSyncStatus;
+    }>('/api/github/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  getGitHubSyncStatus: () => apiFetch<GitHubSyncStatus>('/api/github/sync/status'),
+  cancelGitHubSync: () =>
+    apiFetch<GitHubSyncStatus>('/api/github/sync/cancel', {
+      method: 'POST',
+    }),
+  markGitHubReleaseRead: (id: string, isRead = true) =>
+    apiFetch<{ ok: boolean; is_read: boolean; totalUnread: number }>(
+      `/api/github/releases/${encodeURIComponent(id)}/read`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ is_read: isRead }),
+      }
+    ),
+  markAllGitHubReleasesRead: (payload?: { repoKey?: string; bookmarkId?: string }) =>
+    apiFetch<{ marked: number; totalUnread: number }>('/api/github/releases/read-all', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
 };
+

@@ -7,6 +7,7 @@ import {
   Copy,
   FileText,
   FolderPlus,
+  Github,
   Globe,
   HardDrive,
   Hash,
@@ -310,6 +311,7 @@ export const Sidebar = memo(function Sidebar({
     key: SmartFilter;
     label: string;
     count: number;
+    unreadCount?: number;
     icon: typeof BookOpen;
   }> = [
     { key: 'note', label: 'Заметки', count: stats.notes, icon: StickyNote },
@@ -317,6 +319,13 @@ export const Sidebar = memo(function Sidebar({
     { key: 'article', label: 'Статьи', count: stats.articles, icon: BookOpen },
     { key: 'video', label: 'Видео', count: stats.videos, icon: PlayCircle },
     { key: 'youtube', label: 'Видео YouTube', count: stats.youtube, icon: Youtube },
+    {
+      key: 'github',
+      label: 'GitHub',
+      count: stats.github,
+      unreadCount: stats.githubUnread,
+      icon: Github,
+    },
     { key: 'image', label: 'Изображения', count: stats.images, icon: ImageIcon },
     { key: 'link', label: 'Ссылки', count: stats.links, icon: Link2 },
     { key: 'document', label: 'Документы', count: stats.documents, icon: FileText },
@@ -540,7 +549,20 @@ export const Sidebar = memo(function Sidebar({
                   >
                     <Icon className="w-4 h-4 shrink-0 opacity-75" strokeWidth={1.8} />
                     <span className="flex-1 text-left truncate">{f.label}</span>
-                    <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">{f.count}</span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      {typeof f.unreadCount === 'number' && f.unreadCount > 0 && (
+                        <span
+                          title={`Новых релизов: ${f.unreadCount}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
+                          {f.unreadCount}
+                        </span>
+                      )}
+                      <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">
+                        {f.count}
+                      </span>
+                    </span>
                   </button>
                 );
               })}

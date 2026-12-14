@@ -50,6 +50,7 @@ export type SmartFilter =
   | 'article'
   | 'video'
   | 'youtube'
+  | 'github'
   | 'image'
   | 'link'
   | 'document'
@@ -182,6 +183,8 @@ export interface SmartStats {
   articles: number;
   videos: number;
   youtube: number;
+  github: number;
+  githubUnread?: number;
   images: number;
   links: number;
   documents: number;
@@ -211,6 +214,7 @@ export interface WorkspaceData {
   tags: TagCount[];
   stats: SmartStats;
   aiConfigured: boolean;
+  githubTokenConfigured?: boolean;
 }
 
 export interface ScrapedMetadata {
@@ -283,3 +287,74 @@ export interface CorsSettings {
   origins: string[];
   envOrigins: string[];
 }
+
+export interface GitHubRepoInfo {
+  repo_key: string;
+  owner: string;
+  repo: string;
+  full_name: string;
+  canonical_url: string;
+  description: string;
+  stars: number;
+  forks: number;
+  language: string;
+  license: string;
+  homepage: string;
+  topics: string[];
+  avatar_url: string;
+  default_branch: string;
+  pushed_at: string | null;
+  etag: string;
+  last_checked_at: string | null;
+  meta_fetched_at: string | null;
+  last_error: string;
+  bookmark_ids: string[];
+  unread_count: number;
+  latest_release_tag: string;
+  latest_release_at: string | null;
+}
+
+export interface GitHubReleaseItem {
+  id: string;
+  repo_key: string;
+  full_name: string;
+  canonical_url: string;
+  tag_name: string;
+  title: string;
+  body: string;
+  url: string;
+  author: string;
+  is_prerelease: boolean;
+  published_at: string;
+  is_read: boolean;
+  fetched_at: string;
+  bookmark_id: string | null;
+  bookmark_title: string;
+}
+
+export interface GitHubSyncStatus {
+  running: boolean;
+  total: number;
+  completed: number;
+  newReleases: number;
+  errors: number;
+  lastSyncedAt: string | null;
+}
+
+export interface GitHubFeedData {
+  releases: GitHubReleaseItem[];
+  repos: GitHubRepoInfo[];
+  totalUnread: number;
+  trackedRepoCount: number;
+  tokenConfigured: boolean;
+  syncStatus: GitHubSyncStatus;
+}
+
+export interface GitHubRepoDetailsData {
+  repo: GitHubRepoInfo | null;
+  releases: GitHubReleaseItem[];
+  totalUnread: number;
+  tokenConfigured: boolean;
+  syncStatus: GitHubSyncStatus;
+}
+

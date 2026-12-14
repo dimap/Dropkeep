@@ -280,3 +280,31 @@ export function isSafeExternalHref(url: string): boolean {
     return false;
   }
 }
+
+const GITHUB_RESERVED = new Set([
+  'about', 'account', 'apps', 'blog', 'codespaces', 'collections', 'contact',
+  'copilot', 'customer-stories', 'discussions', 'enterprise', 'events', 'explore',
+  'features', 'followers', 'following', 'gist', 'issues', 'join', 'login', 'logout',
+  'marketplace', 'new', 'notifications', 'organizations', 'orgs', 'packages', 'pricing',
+  'projects', 'pulls', 'readme', 'repositories', 'search', 'security', 'settings',
+  'signup', 'site', 'sponsors', 'stars', 'team', 'topics', 'trending', 'users', 'watching',
+]);
+
+export function parseGitHubRepoKey(url: string): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'github.com' && host !== 'www.github.com') return null;
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts.length < 2) return null;
+    const owner = decodeURIComponent(parts[0]).trim();
+    let repo = decodeURIComponent(parts[1]).trim();
+    if (repo.endsWith('.git')) repo = repo.slice(0, -4);
+    if (!owner || !repo || GITHUB_RESERVED.has(owner.toLowerCase())) return null;
+    return `${owner}/${repo}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+

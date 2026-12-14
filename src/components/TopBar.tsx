@@ -53,6 +53,7 @@ export const SORT_LABELS: Record<SortMode, string> = {
 
 const SEARCH_HINTS = [
   { token: 'is:favorite', desc: 'Только избранное' },
+  { token: 'is:github', desc: 'Репозитории GitHub' },
   { token: 'type:note', desc: 'Только заметки' },
   { token: 'type:todo', desc: 'Только списки задач' },
   { token: 'type:article', desc: 'Только статьи' },
