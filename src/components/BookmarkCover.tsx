@@ -1,4 +1,5 @@
 import { memo, useState } from 'react';
+import { useI18n } from '../i18n';
 import type { BookmarkType, FallbackCoverStyle } from '../types';
 import { getBookmarkTypeMeta } from '../utils/icons';
 
@@ -40,6 +41,8 @@ export const BookmarkCover = memo(function BookmarkCover({
   compact = false,
   naturalAspect = false,
 }: BookmarkCoverProps) {
+  const { lang } = useI18n();
+  void lang;
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const { icon: TypeIcon, label } = getBookmarkTypeMeta(type);
 

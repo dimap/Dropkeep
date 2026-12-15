@@ -146,6 +146,34 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+function getRequestLang(req: express.Request): 'ru' | 'en' {
+  const q = typeof req.query?.lang === 'string' ? req.query.lang.trim().toLowerCase() : '';
+  if (q === 'en') return 'en';
+  if (q === 'ru') return 'ru';
+  const hdr = req.get('x-dropkeep-lang')?.trim().toLowerCase() || '';
+  if (hdr.startsWith('en')) return 'en';
+  if (hdr.startsWith('ru')) return 'ru';
+  const acceptLang = req.get('accept-language')?.trim().toLowerCase() || '';
+  if (acceptLang) {
+    for (const part of acceptLang.split(',')) {
+      const tag = part.split(';')[0]?.trim() || '';
+      if (!tag) continue;
+      if (
+        tag.startsWith('ru') ||
+        tag.startsWith('uk') ||
+        tag.startsWith('be') ||
+        tag.startsWith('kk')
+      ) {
+        return 'ru';
+      }
+      if (tag.startsWith('en')) {
+        return 'en';
+      }
+    }
+  }
+  return 'en';
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
@@ -492,6 +520,7 @@ async function startServer(): Promise<void> {
               title: nextTitle,
               excerpt: nextExcerpt,
               readerContent: nextReader,
+              lang: getRequestLang(req),
             });
             const updated = updateBookmark(created.id, {
               title: nextTitle,
@@ -782,6 +811,8 @@ async function startServer(): Promise<void> {
 
   // --- Sandboxed Proxy Opening via Server SCRAPER_PROXY_URL ---
   app.get('/api/bookmarks/:id/proxy-open', async (req, res) => {
+    const reqLang = getRequestLang(req);
+    const isEn = reqLang === 'en';
     const sendProxyError = (statusCode: number, title: string, message: string, targetUrl?: string) => {
       res.status(statusCode);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -792,20 +823,28 @@ async function startServer(): Promise<void> {
         'Content-Security-Policy',
         "default-src 'none'; style-src 'unsafe-inline'; sandbox allow-popups allow-popups-to-escape-sandbox"
       );
-      res.send(renderProxyErrorHtml({ title, message, targetUrl }));
+      res.send(renderProxyErrorHtml({ title, message, targetUrl, lang: reqLang }));
     };
 
     const existing = getBookmarkById(req.params.id);
     if (!existing) {
-      sendProxyError(404, 'Закладка не найдена', 'Не удалось найти закладку с указанным идентификатором.');
+      sendProxyError(
+        404,
+        isEn ? 'Bookmark not found' : 'Закладка не найдена',
+        isEn
+          ? 'Could not find a bookmark with the specified ID.'
+          : 'Не удалось найти закладку с указанным идентификатором.'
+      );
       return;
     }
 
     if (!existing.url || (!existing.url.startsWith('http://') && !existing.url.startsWith('https://'))) {
       sendProxyError(
         400,
-        'Прокси-открытие недоступно',
-        'Открытие через прокси поддерживается только для веб-ссылок HTTP/HTTPS.'
+        isEn ? 'Proxy open unavailable' : 'Прокси-открытие недоступно',
+        isEn
+          ? 'Opening through the server proxy is only supported for HTTP/HTTPS web links.'
+          : 'Открытие через прокси поддерживается только для веб-ссылок HTTP/HTTPS.'
       );
       return;
     }
@@ -814,8 +853,10 @@ async function startServer(): Promise<void> {
     if (!proxyInfo.configured) {
       sendProxyError(
         400,
-        'Прокси на сервере не настроен',
-        'Чтобы открывать недоступные локально ссылки через сервер, задайте SCRAPER_PROXY_URL в настройках окружения.',
+        isEn ? 'Server proxy is not configured' : 'Прокси на сервере не настроен',
+        isEn
+          ? 'Set SCRAPER_PROXY_URL in your server environment to open locally blocked links through the proxy.'
+          : 'Чтобы открывать недоступные локально ссылки через сервер, задайте SCRAPER_PROXY_URL в настройках окружения.',
         existing.url
       );
       return;
@@ -843,7 +884,7 @@ async function startServer(): Promise<void> {
     } catch (err) {
       sendProxyError(
         502,
-        'Не удалось загрузить страницу через прокси',
+        isEn ? 'Failed to load page via proxy' : 'Не удалось загрузить страницу через прокси',
         formatScrapeError(err),
         existing.url
       );
@@ -1324,6 +1365,7 @@ async function startServer(): Promise<void> {
         existingTags,
         collections,
         fields,
+        lang: getRequestLang(req),
       });
 
       res.json({
@@ -1372,6 +1414,7 @@ async function startServer(): Promise<void> {
         excerpt,
         readerContent,
         existingTags,
+        lang: getRequestLang(req),
       });
 
       res.json({
@@ -1405,6 +1448,7 @@ async function startServer(): Promise<void> {
       const result = await smartSearchBookmarksWithAi({
         query: query.slice(0, 300),
         bookmarks: candidates,
+        lang: getRequestLang(req),
       });
 
       const byId = new Map(candidates.map((bm) => [bm.id, bm]));
@@ -1457,6 +1501,7 @@ async function startServer(): Promise<void> {
         note: existing.note,
         readerContent,
         highlights: existing.highlights.map((h) => h.text),
+        lang: getRequestLang(req),
       });
 
       const storedPayload = JSON.stringify({
@@ -2130,6 +2175,7 @@ async function startServer(): Promise<void> {
 
   app.post('/api/telegram/config', requireWebSessionMiddleware, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const lang = getRequestLang(req);
     try {
       const updated = await saveTelegramBotConfig({
         token: typeof req.body?.token === 'string' ? req.body.token : undefined,
@@ -2138,35 +2184,53 @@ async function startServer(): Promise<void> {
         allowedUsers: Array.isArray(req.body?.allowedUsers)
           ? req.body.allowedUsers.map(String)
           : undefined,
+        lang,
       });
       res.json(updated);
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'Не удалось обновить настройки Telegram-бота',
+        error:
+          err instanceof Error
+            ? err.message
+            : lang === 'en'
+              ? 'Failed to update Telegram bot settings'
+              : 'Не удалось обновить настройки Telegram-бота',
       });
     }
   });
 
-  app.post('/api/telegram/pair', requireWebSessionMiddleware, (_req, res) => {
+  app.post('/api/telegram/pair', requireWebSessionMiddleware, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const lang = getRequestLang(req);
     try {
-      const pairing = generateTelegramPairingCode();
+      const pairing = generateTelegramPairingCode(lang);
       res.json(pairing);
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'Не удалось создать код привязки',
+        error:
+          err instanceof Error
+            ? err.message
+            : lang === 'en'
+              ? 'Failed to generate pairing code'
+              : 'Не удалось создать код привязки',
       });
     }
   });
 
-  app.post('/api/telegram/test', requireWebSessionMiddleware, async (_req, res) => {
+  app.post('/api/telegram/test', requireWebSessionMiddleware, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const lang = getRequestLang(req);
     try {
-      const result = await testTelegramBotConnection();
+      const result = await testTelegramBotConnection(lang);
       res.json(result);
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'Не удалось подключиться к Telegram Bot API',
+        error:
+          err instanceof Error
+            ? err.message
+            : lang === 'en'
+              ? 'Failed to connect to Telegram Bot API'
+              : 'Не удалось подключиться к Telegram Bot API',
       });
     }
   });

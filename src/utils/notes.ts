@@ -1,8 +1,10 @@
 import type { CardColor, TodoItem, TodoPriority } from '../types';
+import { getCurrentLang } from '../i18n';
 
 export interface CardColorOption {
   id: CardColor;
   label: string;
+  labelEn: string;
   swatch: string;
   swatchBorder: string;
   cardClass: string;
@@ -14,6 +16,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: '',
     label: 'По умолчанию',
+    labelEn: 'Default',
     swatch: '#FFFFFF',
     swatchBorder: '#CBD5E1',
     cardClass:
@@ -24,6 +27,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'amber',
     label: 'Янтарный',
+    labelEn: 'Amber',
     swatch: '#F8D46A',
     swatchBorder: '#E2B43C',
     cardClass:
@@ -34,6 +38,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'sage',
     label: 'Шалфей',
+    labelEn: 'Sage',
     swatch: '#78C798',
     swatchBorder: '#4CA873',
     cardClass:
@@ -44,6 +49,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'sky',
     label: 'Небесный',
+    labelEn: 'Sky',
     swatch: '#72B0FA',
     swatchBorder: '#3E8AE8',
     cardClass:
@@ -54,6 +60,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'lavender',
     label: 'Лаванда',
+    labelEn: 'Lavender',
     swatch: '#AE94F9',
     swatchBorder: '#8565E8',
     cardClass:
@@ -64,6 +71,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'rose',
     label: 'Розовый',
+    labelEn: 'Rose',
     swatch: '#F489A8',
     swatchBorder: '#DC5B82',
     cardClass:
@@ -74,6 +82,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'sand',
     label: 'Песочный',
+    labelEn: 'Sand',
     swatch: '#E0B082',
     swatchBorder: '#C48B57',
     cardClass:
@@ -84,6 +93,7 @@ export const CARD_COLOR_OPTIONS: CardColorOption[] = [
   {
     id: 'slate',
     label: 'Графит',
+    labelEn: 'Slate',
     swatch: '#9AA8BC',
     swatchBorder: '#74849C',
     cardClass:
@@ -100,7 +110,9 @@ export function getCardColorOption(color?: CardColor | string): CardColorOption 
 export interface TodoPriorityMeta {
   id: TodoPriority;
   label: string;
+  labelEn: string;
   shortLabel: string;
+  shortLabelEn: string;
   dotClass: string;
   badgeClass: string;
   barClass: string;
@@ -112,7 +124,9 @@ export const TODO_PRIORITY_META: Record<TodoPriority, TodoPriorityMeta> = {
   low: {
     id: 'low',
     label: 'Низкий',
+    labelEn: 'Low',
     shortLabel: 'Низкий',
+    shortLabelEn: 'Low',
     dotClass: 'bg-[#94A3B8]',
     badgeClass:
       'bg-[#EEF1F5] dark:bg-[#2F333C] text-[#5F6672] dark:text-[#A1A7B3] border-[#DCE1E8] dark:border-[#404552]',
@@ -121,7 +135,9 @@ export const TODO_PRIORITY_META: Record<TodoPriority, TodoPriorityMeta> = {
   medium: {
     id: 'medium',
     label: 'Средний',
+    labelEn: 'Medium',
     shortLabel: 'Средний',
+    shortLabelEn: 'Medium',
     dotClass: 'bg-[#0B72E7] dark:bg-[#58A6FF]',
     badgeClass:
       'bg-[#EBF4FF] dark:bg-[#1A2D47] text-[#0B72E7] dark:text-[#60A5FA] border-[#C7DFFA] dark:border-[#2B4B75]',
@@ -130,7 +146,9 @@ export const TODO_PRIORITY_META: Record<TodoPriority, TodoPriorityMeta> = {
   high: {
     id: 'high',
     label: 'Высокий',
+    labelEn: 'High',
     shortLabel: 'Высокий',
+    shortLabelEn: 'High',
     dotClass: 'bg-[#D97706] dark:bg-[#F59E0B]',
     badgeClass:
       'bg-[#FEF3C7] dark:bg-[#3E2C12] text-[#B45309] dark:text-[#FBBF24] border-[#FDE68A] dark:border-[#6B4A1B]',
@@ -139,13 +157,20 @@ export const TODO_PRIORITY_META: Record<TodoPriority, TodoPriorityMeta> = {
   urgent: {
     id: 'urgent',
     label: 'Срочный',
+    labelEn: 'Urgent',
     shortLabel: 'Срочный',
+    shortLabelEn: 'Urgent',
     dotClass: 'bg-[#DC2626] dark:bg-[#F87171]',
     badgeClass:
       'bg-[#FEE2E2] dark:bg-[#3F1C20] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#6E2A31]',
     barClass: 'bg-[#DC2626] dark:bg-[#F87171]',
   },
 };
+
+export function getTodoPriorityLabel(priority: TodoPriority): string {
+  const meta = TODO_PRIORITY_META[priority] || TODO_PRIORITY_META.medium;
+  return getCurrentLang() === 'en' ? meta.labelEn : meta.label;
+}
 
 export function createTodoItem(
   text: string,
@@ -191,7 +216,7 @@ export function formatTodoItemsForAi(items: TodoItem[]): string {
   if (!items || items.length === 0) return '';
   return items
     .map((item) => {
-      const priorityLabel = TODO_PRIORITY_META[item.priority]?.label || item.priority;
+      const priorityLabel = getTodoPriorityLabel(item.priority);
       return `- [${item.progress}% | ${priorityLabel}] ${item.text}`;
     })
     .join('\n');

@@ -32,6 +32,7 @@ export interface SuggestTagsInput {
   excerpt: string;
   readerContent: string;
   existingTags: string[];
+  lang?: 'ru' | 'en';
 }
 
 export interface SuggestTagsResult {
@@ -53,6 +54,7 @@ export interface SuggestEnrichmentInput {
     collection?: boolean;
     excerpt?: boolean;
   };
+  lang?: 'ru' | 'en';
 }
 
 export interface SuggestEnrichmentResult {
@@ -580,6 +582,7 @@ export async function suggestBookmarkEnrichment(
     pageSummaryParts.push(`${contentLabel}:\n${input.readerContent.slice(0, maxLen)}`);
   }
 
+  const targetLang = input.lang === 'en' ? 'English' : 'Russian';
   const jsonShapeParts: string[] = [];
   const rules: string[] = [
     'You are an assistant for a personal bookmark, note, and to-do list manager.',
@@ -587,11 +590,11 @@ export async function suggestBookmarkEnrichment(
   ];
 
   if (wantExcerpt) {
-    jsonShapeParts.push('"excerpt": "1-3 concise sentences in Russian"');
+    jsonShapeParts.push(`"excerpt": "1-3 concise sentences in ${targetLang}"`);
     rules.push(
       isVideoTranscript
-        ? 'For "excerpt": write a clear, informative summary in 2-3 concise sentences in Russian (max 340 chars) capturing what the video actually covers and its main takeaways based on the transcript and description. Avoid generic filler like "В этом видео автор рассказывает...".'
-        : 'For "excerpt": write a clear, factual summary in 1-2 short sentences in Russian (max 240 chars) explaining what this item is about. Avoid marketing fluff.'
+        ? `For "excerpt": write a clear, informative summary in 2-3 concise sentences in ${targetLang} (max 340 chars) capturing what the video actually covers and its main takeaways based on the transcript and description. Avoid generic filler like "${input.lang === 'en' ? 'In this video the author talks about...' : 'В этом видео автор рассказывает...'}".`
+        : `For "excerpt": write a clear, factual summary in 1-2 short sentences in ${targetLang} (max 240 chars) explaining what this item is about. Avoid marketing fluff.`
     );
   }
 
@@ -687,6 +690,7 @@ export async function suggestTagsWithAi(input: SuggestTagsInput): Promise<Sugges
     existingTags: input.existingTags,
     collections: [],
     fields: { tags: true },
+    lang: input.lang,
   });
   return {
     tags: res.tags,
@@ -766,6 +770,7 @@ function shortlistBookmarksForSmartSearch(
 export async function smartSearchBookmarksWithAi(input: {
   query: string;
   bookmarks: BookmarkRecord[];
+  lang?: 'ru' | 'en';
 }): Promise<SmartSearchAiResult> {
   const cleanQuery = input.query.trim().slice(0, 300);
   if (!cleanQuery) {
@@ -788,16 +793,21 @@ export async function smartSearchBookmarksWithAi(input: {
     return `[${i + 1}] ${titleStr} (${bm.domain})${tagStr}${snippetSource ? ` | ${snippetSource}` : ''}`;
   });
 
+  const isEn = input.lang === 'en';
   const systemPrompt = [
     'You are a semantic search engine for a personal bookmark library.',
     'Find bookmarks from the numbered catalog that match the user query by meaning, topic, synonyms, Russian/English equivalents, or intent — not only exact words.',
     'Respond ONLY with a valid JSON object (no markdown, no explanation outside JSON):',
-    '{"matches": [{"idx": 1, "reason": "краткое пояснение 3-7 слов на русском"}]}',
+    isEn
+      ? '{"matches": [{"idx": 1, "reason": "brief 3-7 word explanation in English"}]}'
+      : '{"matches": [{"idx": 1, "reason": "краткое пояснение 3-7 слов на русском"}]}',
     'Rules:',
     '- Order matches from most relevant to least relevant.',
     '- Include only genuinely relevant bookmarks (up to 15). If nothing fits, return {"matches": []}.',
     '- "idx" MUST be an integer index from the catalog.',
-    '- Keep "reason" concise in Russian (max 70 chars).',
+    isEn
+      ? '- Keep "reason" concise in English (max 70 chars).'
+      : '- Keep "reason" concise in Russian (max 70 chars).',
   ].join('\n');
 
   const userPrompt = `User search query: ${cleanQuery}\n\nBookmarks catalog (${candidates.length} items):\n${catalogLines.join('\n')}`;
@@ -862,6 +872,7 @@ export async function summarizeBookmarkWithAi(input: {
   note: string;
   readerContent: string;
   highlights?: string[];
+  lang?: 'ru' | 'en';
 }): Promise<BookmarkSummaryAiResult> {
   const parts: string[] = [];
   if (input.title) parts.push(`Title: ${input.title.slice(0, 240)}`);
@@ -883,16 +894,21 @@ export async function summarizeBookmarkWithAi(input: {
     parts.push(`${isVideo ? 'Video content & transcript' : 'Article text'}:\n${input.readerContent.slice(0, 7500)}`);
   }
 
+  const isEn = input.lang === 'en';
   const systemPrompt = [
     'You are an expert reading and video-analysis assistant for a personal bookmark manager.',
-    'Create a concise, factual TL;DR summary in Russian based strictly on the provided webpage or video transcript content.',
+    `Create a concise, factual TL;DR summary in ${isEn ? 'English' : 'Russian'} based strictly on the provided webpage or video transcript content.`,
     'Respond ONLY with a valid JSON object (no markdown fences, no commentary):',
-    '{"tldr": "1-2 коротких предложения с главной сутью материала", "bullets": ["Ключевой тезис 1", "Ключевой тезис 2", "Ключевой тезис 3"]}',
+    isEn
+      ? '{"tldr": "1-2 short sentences capturing the core takeaway", "bullets": ["Key point 1", "Key point 2", "Key point 3"]}'
+      : '{"tldr": "1-2 коротких предложения с главной сутью материала", "bullets": ["Ключевой тезис 1", "Ключевой тезис 2", "Ключевой тезис 3"]}',
     'Rules:',
-    '- Language: Russian.',
+    `- Language: ${isEn ? 'English' : 'Russian'}.`,
     '- "tldr": 1-2 clear sentences summarizing the main takeaway (max 340 chars).',
     '- "bullets": 3 to 5 concise, concrete key points (each max 200 chars, no leading dashes or bullets).',
-    '- Avoid filler phrases like "В этой статье рассказывается о..." or "В этом видео автор рассказывает...". Get straight to the facts.',
+    isEn
+      ? '- Avoid filler phrases like "This article talks about..." or "In this video the author...". Get straight to the facts.'
+      : '- Avoid filler phrases like "В этой статье рассказывается о..." or "В этом видео автор рассказывает...". Get straight to the facts.',
   ].join('\n');
 
   const { content, model } = await callOpenAiCompatibleChat(
@@ -958,6 +974,7 @@ export async function summarizeYouTubeExcerptWithAi(input: {
   title: string;
   excerpt: string;
   readerContent: string;
+  lang?: 'ru' | 'en';
 }): Promise<{ excerpt: string; model: string }> {
   const parts: string[] = [];
   if (input.title) parts.push(`Video title: ${input.title.slice(0, 240)}`);
@@ -969,16 +986,21 @@ export async function summarizeYouTubeExcerptWithAi(input: {
     parts.push(`Video metadata & transcript:\n${input.readerContent.slice(0, 7500)}`);
   }
 
+  const isEn = input.lang === 'en';
   const systemPrompt = [
     'You are an assistant for a personal bookmark manager.',
-    'Based on the YouTube video transcript and metadata, write a crisp, factual summary in Russian for the bookmark description field.',
+    `Based on the YouTube video transcript and metadata, write a crisp, factual summary in ${isEn ? 'English' : 'Russian'} for the bookmark description field.`,
     'Respond ONLY with a valid JSON object (no markdown fences, no commentary):',
-    '{"excerpt": "2-3 ёмких предложения на русском о сути ролика"}',
+    isEn
+      ? '{"excerpt": "2-3 concise sentences in English summarizing the video"}'
+      : '{"excerpt": "2-3 ёмких предложения на русском о сути ролика"}',
     'Rules:',
-    '- Language: Russian (even if the video is in English or another language).',
+    `- Language: ${isEn ? 'English' : 'Russian'} (even if the video is in another language).`,
     '- Length: 2-3 concise sentences, max 380 characters.',
     '- Focus on concrete topics, solutions, arguments, or takeaways actually covered in the video.',
-    '- Avoid generic filler like "В этом видео автор рассказывает..." or "Ролик посвящён...". Start directly with the substance.',
+    isEn
+      ? '- Avoid generic filler like "In this video the author talks about..." or "This video is about...". Start directly with the substance.'
+      : '- Avoid generic filler like "В этом видео автор рассказывает..." or "Ролик посвящён...". Start directly with the substance.',
   ].join('\n');
 
   const { content, model } = await callOpenAiCompatibleChat(

@@ -18,6 +18,7 @@ import { formatTodoItemsForAi } from '../utils/notes';
 import { BookmarkCover } from './BookmarkCover';
 import { NoteImagePicker } from './NoteImagePicker';
 import { CardColorPicker, TodoItemsEditor } from './TodoItemsEditor';
+import { useI18n } from '../i18n';
 
 export type AddModalMode = 'single' | 'note' | 'todo' | 'batch';
 
@@ -87,6 +88,7 @@ export function AddBookmarkModal({
   onCreated,
   onBatchDone,
 }: AddBookmarkModalProps) {
+  const { tr } = useI18n();
   const [mode, setMode] = useState<AddModalMode>(
     initialDraft?.url ? 'single' : initialDraft?.note ? 'note' : initialMode
   );
@@ -162,7 +164,7 @@ export function AddBookmarkModal({
         if (!validUrl) return;
         if (validUrl === window.location.href) return;
         setUrl(validUrl);
-        setClipboardHint('Ссылка вставлена из буфера обмена');
+        setClipboardHint(tr('Ссылка вставлена из буфера обмена', 'URL pasted from clipboard'));
       })
       .catch(() => {
         // Browser blocked automatic clipboard read
@@ -171,7 +173,7 @@ export function AddBookmarkModal({
     return () => {
       cancelled = true;
     };
-  }, [initialDraft, initialMode]);
+  }, [initialDraft, initialMode, tr]);
 
   const switchMode = (next: AddModalMode) => {
     setMode(next);
@@ -183,7 +185,12 @@ export function AddBookmarkModal({
 
   const handleManualClipboardPaste = async () => {
     if (!navigator.clipboard?.readText) {
-      setError('Браузер не разрешает доступ к буферу обмена. Вставьте ссылку через Ctrl+V / ⌘+V.');
+      setError(
+        tr(
+          'Браузер не разрешает доступ к буферу обмена. Вставьте ссылку через Ctrl+V / ⌘+V.',
+          'Browser denied clipboard access. Paste the URL manually using Ctrl+V / ⌘+V.'
+        )
+      );
       return;
     }
     setError('');
@@ -191,14 +198,19 @@ export function AddBookmarkModal({
       const text = await navigator.clipboard.readText();
       const validUrl = extractValidHttpUrl(text);
       if (!validUrl) {
-        setClipboardHint('В буфере обмена нет корректной http/https ссылки');
+        setClipboardHint(tr('В буфере обмена нет корректной http/https ссылки', 'No valid http/https URL in clipboard'));
         return;
       }
       userEditedUrlRef.current = true;
       setUrl(validUrl);
-      setClipboardHint('Ссылка вставлена из буфера обмена');
+      setClipboardHint(tr('Ссылка вставлена из буфера обмена', 'URL pasted from clipboard'));
     } catch {
-      setError('Нет доступа к буферу обмена. Вставьте ссылку вручную (Ctrl+V / ⌘+V).');
+      setError(
+        tr(
+          'Нет доступа к буферу обмена. Вставьте ссылку вручную (Ctrl+V / ⌘+V).',
+          'Clipboard access denied. Paste the URL manually (Ctrl+V / ⌘+V).'
+        )
+      );
     }
   };
 
@@ -221,7 +233,7 @@ export function AddBookmarkModal({
         setError(meta.warning);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось получить метаданные страницы');
+      setError(err instanceof Error ? err.message : tr('Не удалось получить метаданные страницы', 'Failed to fetch page metadata'));
     } finally {
       setFetching(false);
     }
@@ -237,7 +249,7 @@ export function AddBookmarkModal({
         setCover(res.cover);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось получить превью со страницы');
+      setError(err instanceof Error ? err.message : tr('Не удалось получить превью со страницы', 'Failed to fetch preview image'));
     } finally {
       setFetchingCover(false);
     }
@@ -278,7 +290,12 @@ export function AddBookmarkModal({
           };
 
     if (!fields.excerpt && !fields.collection && !fields.tags) {
-      setAiNote('Описание, коллекция и теги уже заполнены — обновите нужное поле отдельной кнопкой');
+      setAiNote(
+        tr(
+          'Описание, коллекция и теги уже заполнены — обновите нужное поле отдельной кнопкой',
+          'Description, collection, and tags are already filled — use an individual button to regenerate a field'
+        )
+      );
       return;
     }
 
@@ -322,15 +339,15 @@ export function AddBookmarkModal({
       if (fields.excerpt && res.excerpt) {
         setExcerpt(res.excerpt);
         userEditedExcerptRef.current = true;
-        summaryParts.push('описание');
+        summaryParts.push(tr('описание', 'description'));
       }
 
       if (fields.collection) {
         if (res.collection_id) {
           setCollectionId(res.collection_id);
-          summaryParts.push(`коллекция «${res.collection_title}»`);
+          summaryParts.push(tr(`коллекция «${res.collection_title}»`, `collection "${res.collection_title}"`));
         } else if (modeType === 'collection') {
-          summaryParts.push('подходящая коллекция не найдена');
+          summaryParts.push(tr('подходящая коллекция не найдена', 'no matching collection found'));
         }
       }
 
@@ -344,10 +361,10 @@ export function AddBookmarkModal({
         });
         const tagDetails: string[] = [];
         if (res.existingMatches.length > 0) {
-          tagDetails.push(`из ваших: ${res.existingMatches.map((t) => `#${t}`).join(', ')}`);
+          tagDetails.push(tr(`из ваших: ${res.existingMatches.map((t) => `#${t}`).join(', ')}`, `existing: ${res.existingMatches.map((t) => `#${t}`).join(', ')}`));
         }
         if (res.newTags.length > 0) {
-          tagDetails.push(`новые: ${res.newTags.map((t) => `#${t}`).join(', ')}`);
+          tagDetails.push(tr(`новые: ${res.newTags.map((t) => `#${t}`).join(', ')}`, `new: ${res.newTags.map((t) => `#${t}`).join(', ')}`));
         }
         summaryParts.push(tagDetails.join(', '));
       }
@@ -355,10 +372,10 @@ export function AddBookmarkModal({
       if (summaryParts.length > 0) {
         setAiNote(summaryParts.join(' · '));
       } else {
-        setAiNote('ИИ не смог подобрать значения для этой записи');
+        setAiNote(tr('ИИ не смог подобрать значения для этой записи', 'AI could not find suggestions for this item'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось получить подсказки от ИИ');
+      setError(err instanceof Error ? err.message : tr('Не удалось получить подсказки от ИИ', 'Failed to get AI suggestions'));
     } finally {
       setAiBusy(null);
     }
@@ -367,7 +384,7 @@ export function AddBookmarkModal({
   const handleSubmitSingle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim()) {
-      setError('Введите адрес ссылки');
+      setError(tr('Введите адрес ссылки', 'Enter a URL'));
       return;
     }
     setSubmitting(true);
@@ -413,7 +430,7 @@ export function AddBookmarkModal({
       onCreated(created);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось добавить закладку');
+      setError(err instanceof Error ? err.message : tr('Не удалось добавить закладку', 'Failed to add bookmark'));
     } finally {
       setSubmitting(false);
     }
@@ -422,14 +439,14 @@ export function AddBookmarkModal({
   const handleSubmitNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() && !noteBody.trim() && !cover.trim()) {
-      setError('Введите заголовок, текст заметки или добавьте изображение');
+      setError(tr('Введите заголовок, текст заметки или добавьте изображение', 'Enter a title, note text, or add an image'));
       return;
     }
     setSubmitting(true);
     setError('');
     try {
       const derivedTitle =
-        title.trim() || noteBody.trim().split(/\r?\n/)[0].slice(0, 120) || 'Новая заметка';
+        title.trim() || noteBody.trim().split(/\r?\n/)[0].slice(0, 120) || tr('Новая заметка', 'New note');
       const created = await api.createBookmark({
         url: '',
         title: derivedTitle,
@@ -444,7 +461,7 @@ export function AddBookmarkModal({
       onCreated(created);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать заметку');
+      setError(err instanceof Error ? err.message : tr('Не удалось создать заметку', 'Failed to create note'));
     } finally {
       setSubmitting(false);
     }
@@ -454,7 +471,7 @@ export function AddBookmarkModal({
     e.preventDefault();
     const validItems = todoItems.filter((item) => item.text.trim().length > 0);
     if (!title.trim() && validItems.length === 0) {
-      setError('Введите название списка или добавьте хотя бы одну задачу');
+      setError(tr('Введите название списка или добавьте хотя бы одну задачу', 'Enter a list title or add at least one task'));
       return;
     }
     setSubmitting(true);
@@ -462,7 +479,7 @@ export function AddBookmarkModal({
     try {
       const created = await api.createBookmark({
         url: '',
-        title: title.trim() || 'Список задач',
+        title: title.trim() || tr('Список задач', 'Todo list'),
         excerpt: excerpt.trim(),
         type: 'todo',
         card_color: cardColor,
@@ -474,7 +491,7 @@ export function AddBookmarkModal({
       onCreated(created);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать список задач');
+      setError(err instanceof Error ? err.message : tr('Не удалось создать список задач', 'Failed to create todo list'));
     } finally {
       setSubmitting(false);
     }
@@ -487,7 +504,7 @@ export function AddBookmarkModal({
       .map((l) => l.trim())
       .filter(Boolean);
     if (!lines.length) {
-      setError('Вставьте хотя бы одну ссылку');
+      setError(tr('Вставьте хотя бы одну ссылку', 'Paste at least one URL'));
       return;
     }
 
@@ -524,7 +541,7 @@ export function AddBookmarkModal({
 
     setSubmitting(false);
     if (okCount === 0) {
-      setError('Не удалось добавить ссылки. Проверьте корректность адресов.');
+      setError(tr('Не удалось добавить ссылки. Проверьте корректность адресов.', 'Failed to add links. Check that URLs are valid.'));
       return;
     }
     onBatchDone();
@@ -536,7 +553,7 @@ export function AddBookmarkModal({
       <div>
         <div className="flex items-center justify-between mb-1">
           <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-            Коллекция
+            {tr('Коллекция', 'Collection')}
           </label>
           {aiConfigured && (
             <button
@@ -550,7 +567,7 @@ export function AddBookmarkModal({
               ) : (
                 <Sparkles className="w-3 h-3" />
               )}
-              <span>Подобрать ИИ</span>
+              <span>{tr('Подобрать ИИ', 'AI suggest')}</span>
             </button>
           )}
         </div>
@@ -559,7 +576,7 @@ export function AddBookmarkModal({
           onChange={(e) => setCollectionId(e.target.value)}
           className="w-full h-9 px-2.5 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
         >
-          <option value="">Несортированные</option>
+          <option value="">{tr('Несортированные', 'Unsorted')}</option>
           {collections.map((c) => (
             <option key={c.id} value={c.id}>
               {c.parent_id ? '↳ ' : ''}
@@ -571,14 +588,14 @@ export function AddBookmarkModal({
 
       <div>
         <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-          Теги (через запятую)
+          {tr('Теги (через запятую)', 'Tags (comma-separated)')}
         </label>
         <div className="flex gap-2">
           <input
             type="text"
             value={tagsRaw}
             onChange={(e) => setTagsRaw(e.target.value)}
-            placeholder="идеи, работа, планы"
+            placeholder={tr('идеи, работа, планы', 'ideas, work, plans')}
             className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
           />
           {aiConfigured && (
@@ -586,7 +603,7 @@ export function AddBookmarkModal({
               type="button"
               onClick={() => runAiSuggest('tags')}
               disabled={Boolean(aiBusy) || !canRunAi}
-              title="Подобрать 2–3 тега по содержанию (с приоритетом существующих)"
+              title={tr('Подобрать 2–3 тега по содержанию (с приоритетом существующих)', 'Suggest 2–3 tags from content (preferring existing tags)')}
               className="h-9 px-3 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12.5px] font-medium text-[#2C313A] dark:text-[#E5E7EB] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
             >
               {aiBusy === 'tags' ? (
@@ -594,13 +611,13 @@ export function AddBookmarkModal({
               ) : (
                 <Sparkles className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF]" />
               )}
-              <span>{aiBusy === 'tags' ? 'Подбор...' : 'Получить теги'}</span>
+              <span>{aiBusy === 'tags' ? tr('Подбор...', 'Suggesting...') : tr('Получить теги', 'Suggest tags')}</span>
             </button>
           )}
         </div>
         {aiConfigured && aiNote && (
           <div className="mt-1.5 text-[11.5px] text-[#5F6672] dark:text-[#9CA3AF]">
-            Подобрано ИИ: {aiNote}
+            {tr('Подобрано ИИ:', 'AI suggestion:')} {aiNote}
           </div>
         )}
       </div>
@@ -609,12 +626,12 @@ export function AddBookmarkModal({
 
   const modalHeading =
     mode === 'note'
-      ? 'Новая заметка'
+      ? tr('Новая заметка', 'New note')
       : mode === 'todo'
-        ? 'Новый список задач'
+        ? tr('Новый список задач', 'New todo list')
         : mode === 'batch'
-          ? 'Добавить несколько ссылок'
-          : 'Добавить закладку';
+          ? tr('Добавить несколько ссылок', 'Add multiple links')
+          : tr('Добавить закладку', 'Add bookmark');
 
   return (
     <div
@@ -634,7 +651,7 @@ export function AddBookmarkModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть"
+              aria-label={tr('Закрыть', 'Close')}
               className="w-8 h-8 rounded-md flex items-center justify-center text-[#8B929E] hover:bg-[#F4F5F7] dark:hover:bg-[#30333A]"
             >
               <X className="w-4 h-4" />
@@ -652,7 +669,7 @@ export function AddBookmarkModal({
               }`}
             >
               <Link2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Ссылка</span>
+              <span>{tr('Ссылка', 'Link')}</span>
             </button>
             <button
               type="button"
@@ -664,7 +681,7 @@ export function AddBookmarkModal({
               }`}
             >
               <StickyNote className="w-3.5 h-3.5 shrink-0" />
-              <span>Заметка</span>
+              <span>{tr('Заметка', 'Note')}</span>
             </button>
             <button
               type="button"
@@ -676,7 +693,7 @@ export function AddBookmarkModal({
               }`}
             >
               <ListChecks className="w-3.5 h-3.5 shrink-0" />
-              <span>Задачи</span>
+              <span>{tr('Задачи', 'Tasks')}</span>
             </button>
             <button
               type="button"
@@ -688,7 +705,7 @@ export function AddBookmarkModal({
               }`}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Списком</span>
+              <span>{tr('Списком', 'Batch')}</span>
             </button>
           </div>
         </div>
@@ -706,14 +723,14 @@ export function AddBookmarkModal({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    URL страницы
+                    {tr('URL страницы', 'Page URL')}
                   </label>
                   {aiConfigured && (
                     <button
                       type="button"
                       onClick={() => runAiSuggest('all')}
                       disabled={Boolean(aiBusy) || !canRunAi}
-                      title="ИИ заполнит описание (1–2 предложения), подберёт коллекцию и 2–3 тега"
+                      title={tr('ИИ заполнит описание (1–2 предложения), подберёт коллекцию и 2–3 тега', 'AI will write a 1–2 sentence description, pick a collection, and suggest 2–3 tags')}
                       className="text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline inline-flex items-center gap-1 disabled:opacity-45"
                     >
                       {aiBusy === 'all' ? (
@@ -721,7 +738,7 @@ export function AddBookmarkModal({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>{aiBusy === 'all' ? 'Анализ страницы...' : 'Заполнить с ИИ'}</span>
+                      <span>{aiBusy === 'all' ? tr('Анализ страницы...', 'Analyzing page...') : tr('Заполнить с ИИ', 'Autofill with AI')}</span>
                     </button>
                   )}
                 </div>
@@ -743,8 +760,8 @@ export function AddBookmarkModal({
                       <button
                         type="button"
                         onClick={handleManualClipboardPaste}
-                        title="Вставить ссылку из буфера обмена"
-                        aria-label="Вставить ссылку из буфера обмена"
+                        title={tr('Вставить ссылку из буфера обмена', 'Paste URL from clipboard')}
+                        aria-label={tr('Вставить ссылку из буфера обмена', 'Paste URL from clipboard')}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-[#8B929E] hover:text-[#0B72E7] hover:bg-[#ECEEF2] dark:hover:bg-[#363A44] transition-colors"
                       >
                         <ClipboardPaste className="w-4 h-4" />
@@ -755,7 +772,7 @@ export function AddBookmarkModal({
                     type="button"
                     onClick={handleFetchCoverOnly}
                     disabled={fetchingCover || fetching || !url.trim()}
-                    title="Загрузить только картинку превью без изменения названия и описания"
+                    title={tr('Загрузить только картинку превью без изменения названия и описания', 'Fetch cover image only without changing title or description')}
                     className="h-10 px-2.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[13px] font-medium text-[#2C313A] dark:text-[#E5E7EB] flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {fetchingCover ? (
@@ -763,17 +780,17 @@ export function AddBookmarkModal({
                     ) : (
                       <ImageIcon className="w-4 h-4" />
                     )}
-                    <span className="hidden sm:inline">Превью</span>
+                    <span className="hidden sm:inline">{tr('Превью', 'Cover')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleFetchMeta}
                     disabled={fetching || fetchingCover || !url.trim()}
-                    title="Загрузить название, описание, превью и текст со страницы"
+                    title={tr('Загрузить название, описание, превью и текст со страницы', 'Fetch title, description, cover, and text from page')}
                     className="h-10 px-3 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[13px] font-medium text-[#2C313A] dark:text-[#E5E7EB] flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {fetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
-                    <span>Загрузить</span>
+                    <span>{tr('Загрузить', 'Fetch')}</span>
                   </button>
                 </div>
                 {clipboardHint && (
@@ -789,7 +806,7 @@ export function AddBookmarkModal({
                         }}
                         className="text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0"
                       >
-                        Очистить
+                        {tr('Очистить', 'Clear')}
                       </button>
                     )}
                   </div>
@@ -804,13 +821,13 @@ export function AddBookmarkModal({
 
               <div>
                 <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                  Название (заполнится автоматически)
+                  {tr('Название (заполнится автоматически)', 'Title (auto-filled)')}
                 </label>
                 <input
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Заголовок закладки"
+                  placeholder={tr('Заголовок закладки', 'Bookmark title')}
                   className="w-full h-9 px-3 rounded-lg text-[13.5px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
                 />
               </div>
@@ -818,7 +835,7 @@ export function AddBookmarkModal({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    Описание
+                    {tr('Описание', 'Description')}
                   </label>
                   {aiConfigured && (
                     <button
@@ -832,7 +849,7 @@ export function AddBookmarkModal({
                       ) : (
                         <Sparkles className="w-3 h-3" />
                       )}
-                      <span>Составить ИИ</span>
+                      <span>{tr('Составить ИИ', 'Generate with AI')}</span>
                     </button>
                   )}
                 </div>
@@ -845,8 +862,11 @@ export function AddBookmarkModal({
                   }}
                   placeholder={
                     isYoutubeLink && aiConfigured && autoAiYoutube
-                      ? 'Оставьте пустым — ИИ соберёт краткое описание из содержимого ролика при сохранении...'
-                      : 'Краткая выдержка на 1–2 предложения...'
+                      ? tr(
+                          'Оставьте пустым — ИИ соберёт краткое описание из содержимого ролика при сохранении...',
+                          'Leave blank — AI will summarize the video content when saving...'
+                        )
+                      : tr('Краткая выдержка на 1–2 предложения...', 'Short 1–2 sentence excerpt...')
                   }
                   className="w-full px-3 py-2 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none resize-none"
                 />
@@ -865,7 +885,7 @@ export function AddBookmarkModal({
                       onChange={(e) => setIsFavorite(e.target.checked)}
                       className="rounded border-[#CBD5E1] accent-[#0B72E7]"
                     />
-                    <span>Добавить в избранное</span>
+                    <span>{tr('Добавить в избранное', 'Add to favorites')}</span>
                   </label>
                   <label className="inline-flex items-center gap-2 text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3] cursor-pointer">
                     <input
@@ -874,7 +894,7 @@ export function AddBookmarkModal({
                       onChange={(e) => setSaveOfflinePdf(e.target.checked)}
                       className="rounded border-[#CBD5E1] accent-[#0B72E7]"
                     />
-                    <span>Сохранить офлайн-копию страницы (без рекламы)</span>
+                    <span>{tr('Сохранить офлайн-копию страницы (без рекламы)', 'Save offline page copy (ad-free)')}</span>
                   </label>
                   {isYoutubeLink && aiConfigured && (
                     <label className="inline-flex items-center gap-2 text-[12.5px] text-[#0B72E7] dark:text-[#58A6FF] cursor-pointer">
@@ -885,7 +905,7 @@ export function AddBookmarkModal({
                         className="rounded border-[#CBD5E1] accent-[#0B72E7]"
                       />
                       <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>Собрать описание из содержимого YouTube-видео (ИИ)</span>
+                      <span>{tr('Собрать описание из содержимого YouTube-видео (ИИ)', 'Generate description from YouTube video (AI)')}</span>
                     </label>
                   )}
                 </div>
@@ -896,7 +916,7 @@ export function AddBookmarkModal({
                     onClick={onClose}
                     className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#30333A]"
                   >
-                    Отмена
+                    {tr('Отмена', 'Cancel')}
                   </button>
                   <button
                     type="submit"
@@ -907,9 +927,9 @@ export function AddBookmarkModal({
                     <span>
                       {submitting
                         ? isYoutubeLink && aiConfigured && autoAiYoutube && !userEditedExcerptRef.current
-                          ? 'Анализ видео ИИ...'
-                          : 'Сохранение...'
-                        : 'Сохранить'}
+                          ? tr('Анализ видео ИИ...', 'Analyzing video...')
+                          : tr('Сохранение...', 'Saving...')
+                        : tr('Сохранить', 'Save')}
                     </span>
                   </button>
                 </div>
@@ -928,14 +948,14 @@ export function AddBookmarkModal({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    Заголовок заметки
+                    {tr('Заголовок заметки', 'Note title')}
                   </label>
                   {aiConfigured && (
                     <button
                       type="button"
                       onClick={() => runAiSuggest('all')}
                       disabled={Boolean(aiBusy) || !canRunAi}
-                      title="ИИ подберёт подходящую коллекцию и 2–3 тега по тексту заметки"
+                      title={tr('ИИ подберёт подходящую коллекцию и 2–3 тега по тексту заметки', 'AI will pick a collection and 2–3 tags based on your note')}
                       className="text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline inline-flex items-center gap-1 disabled:opacity-45"
                     >
                       {aiBusy === 'all' ? (
@@ -943,7 +963,7 @@ export function AddBookmarkModal({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>{aiBusy === 'all' ? 'Подбор...' : 'Подобрать теги и папку ИИ'}</span>
+                      <span>{aiBusy === 'all' ? tr('Подбор...', 'Suggesting...') : tr('Подобрать теги и папку ИИ', 'AI tags & folder')}</span>
                     </button>
                   )}
                 </div>
@@ -951,7 +971,7 @@ export function AddBookmarkModal({
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Например: Идеи по домашнему серверу"
+                  placeholder={tr('Например: Идеи по домашнему серверу', 'e.g. Home server ideas')}
                   autoFocus
                   className="w-full h-10 px-3 rounded-lg text-[13.5px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none"
                 />
@@ -959,13 +979,13 @@ export function AddBookmarkModal({
 
               <div>
                 <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                  Текст заметки
+                  {tr('Текст заметки', 'Note text')}
                 </label>
                 <textarea
                   rows={6}
                   value={noteBody}
                   onChange={(e) => setNoteBody(e.target.value)}
-                  placeholder="Напишите мысли, команды, фрагменты или памятку..."
+                  placeholder={tr('Напишите мысли, команды, фрагменты или памятку...', 'Write thoughts, commands, snippets, or reminders...')}
                   className="w-full px-3 py-2.5 rounded-lg text-[13.5px] leading-relaxed bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none resize-y"
                 />
               </div>
@@ -984,7 +1004,7 @@ export function AddBookmarkModal({
                     onChange={(e) => setIsFavorite(e.target.checked)}
                     className="rounded border-[#CBD5E1] accent-[#0B72E7]"
                   />
-                  <span>Добавить в избранное</span>
+                  <span>{tr('Добавить в избранное', 'Add to favorites')}</span>
                 </label>
 
                 <div className="flex items-center gap-2">
@@ -993,7 +1013,7 @@ export function AddBookmarkModal({
                     onClick={onClose}
                     className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#30333A]"
                   >
-                    Отмена
+                    {tr('Отмена', 'Cancel')}
                   </button>
                   <button
                     type="submit"
@@ -1001,7 +1021,7 @@ export function AddBookmarkModal({
                     className="h-9 px-4 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-60 text-white text-[13px] font-medium inline-flex items-center gap-1.5"
                   >
                     {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                    <span>{submitting ? 'Сохранение...' : 'Создать заметку'}</span>
+                    <span>{submitting ? tr('Сохранение...', 'Saving...') : tr('Создать заметку', 'Create note')}</span>
                   </button>
                 </div>
               </div>
@@ -1019,14 +1039,14 @@ export function AddBookmarkModal({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    Название списка
+                    {tr('Название списка', 'List title')}
                   </label>
                   {aiConfigured && (
                     <button
                       type="button"
                       onClick={() => runAiSuggest('all')}
                       disabled={Boolean(aiBusy) || !canRunAi}
-                      title="ИИ составит описание, подберёт коллекцию и 2–3 тега по вашим задачам"
+                      title={tr('ИИ составит описание, подберёт коллекцию и 2–3 тега по вашим задачам', 'AI will write a description, pick a collection, and suggest 2–3 tags from your tasks')}
                       className="text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline inline-flex items-center gap-1 disabled:opacity-45"
                     >
                       {aiBusy === 'all' ? (
@@ -1034,7 +1054,7 @@ export function AddBookmarkModal({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>{aiBusy === 'all' ? 'Анализ...' : 'Заполнить с ИИ'}</span>
+                      <span>{aiBusy === 'all' ? tr('Анализ...', 'Analyzing...') : tr('Заполнить с ИИ', 'Autofill with AI')}</span>
                     </button>
                   )}
                 </div>
@@ -1042,7 +1062,7 @@ export function AddBookmarkModal({
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Например: Переезд на новый сервер"
+                  placeholder={tr('Например: Переезд на новый сервер', 'e.g. Migrate to new server')}
                   autoFocus
                   className="w-full h-10 px-3 rounded-lg text-[13.5px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none"
                 />
@@ -1051,7 +1071,7 @@ export function AddBookmarkModal({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    Описание
+                    {tr('Описание', 'Description')}
                   </label>
                   {aiConfigured && (
                     <button
@@ -1065,7 +1085,7 @@ export function AddBookmarkModal({
                       ) : (
                         <Sparkles className="w-3 h-3" />
                       )}
-                      <span>Составить ИИ</span>
+                      <span>{tr('Составить ИИ', 'Generate with AI')}</span>
                     </button>
                   )}
                 </div>
@@ -1073,14 +1093,14 @@ export function AddBookmarkModal({
                   rows={2}
                   value={excerpt}
                   onChange={(e) => setExcerpt(e.target.value)}
-                  placeholder="Краткое описание цели или контекста списка задач..."
+                  placeholder={tr('Краткое описание цели или контекста списка задач...', 'Brief goal or context for this todo list...')}
                   className="w-full px-3 py-2 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none resize-none"
                 />
               </div>
 
               <div>
                 <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1.5">
-                  Задачи (с прогрессом % и приоритетом)
+                  {tr('Задачи (с прогрессом % и приоритетом)', 'Tasks (with progress % and priority)')}
                 </label>
                 <TodoItemsEditor items={todoItems} onChange={setTodoItems} />
               </div>
@@ -1097,7 +1117,7 @@ export function AddBookmarkModal({
                     onChange={(e) => setIsFavorite(e.target.checked)}
                     className="rounded border-[#CBD5E1] accent-[#0B72E7]"
                   />
-                  <span>Добавить в избранное</span>
+                  <span>{tr('Добавить в избранное', 'Add to favorites')}</span>
                 </label>
 
                 <div className="flex items-center gap-2">
@@ -1106,7 +1126,7 @@ export function AddBookmarkModal({
                     onClick={onClose}
                     className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#30333A]"
                   >
-                    Отмена
+                    {tr('Отмена', 'Cancel')}
                   </button>
                   <button
                     type="submit"
@@ -1114,7 +1134,7 @@ export function AddBookmarkModal({
                     className="h-9 px-4 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-60 text-white text-[13px] font-medium inline-flex items-center gap-1.5"
                   >
                     {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                    <span>{submitting ? 'Сохранение...' : 'Создать список'}</span>
+                    <span>{submitting ? tr('Сохранение...', 'Saving...') : tr('Создать список', 'Create list')}</span>
                   </button>
                 </div>
               </div>
@@ -1131,7 +1151,7 @@ export function AddBookmarkModal({
 
               <div>
                 <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                  Ссылки (по одной в строке)
+                  {tr('Ссылки (по одной в строке)', 'Links (one per line)')}
                 </label>
                 <textarea
                   rows={5}
@@ -1146,14 +1166,14 @@ export function AddBookmarkModal({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                    Коллекция
+                    {tr('Коллекция', 'Collection')}
                   </label>
                   <select
                     value={collectionId}
                     onChange={(e) => setCollectionId(e.target.value)}
                     className="w-full h-9 px-2.5 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
                   >
-                    <option value="">Несортированные</option>
+                    <option value="">{tr('Несортированные', 'Unsorted')}</option>
                     {collections.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.parent_id ? '↳ ' : ''}
@@ -1164,7 +1184,7 @@ export function AddBookmarkModal({
                 </div>
                 <div>
                   <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                    Общие теги
+                    {tr('Общие теги', 'Shared tags')}
                   </label>
                   <input
                     type="text"
@@ -1182,7 +1202,7 @@ export function AddBookmarkModal({
                   onClick={onClose}
                   className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#30333A]"
                 >
-                  Отмена
+                  {tr('Отмена', 'Cancel')}
                 </button>
                 <button
                   type="submit"
@@ -1190,7 +1210,7 @@ export function AddBookmarkModal({
                   className="h-9 px-4 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-60 text-white text-[13px] font-medium inline-flex items-center gap-1.5"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submitting ? 'Импорт ссылок...' : 'Добавить все'}</span>
+                  <span>{submitting ? tr('Импорт ссылок...', 'Importing links...') : tr('Добавить все', 'Add all')}</span>
                 </button>
               </div>
             </form>

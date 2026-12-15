@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react';
+import { useI18n } from '../i18n';
 import type { CardColor, TodoItem, TodoPriority } from '../types';
 import {
   CARD_COLOR_OPTIONS,
@@ -18,25 +19,29 @@ interface CardColorPickerProps {
 export function CardColorPicker({
   value,
   onChange,
-  label = 'Цвет фона',
+  label,
 }: CardColorPickerProps) {
+  const { tr, isEn } = useI18n();
+  const effectiveLabel = label === undefined ? tr('Цвет фона', 'Card color') : label;
+
   return (
     <div>
-      {label && (
+      {effectiveLabel && (
         <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1.5">
-          {label}
+          {effectiveLabel}
         </label>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {CARD_COLOR_OPTIONS.map((opt) => {
           const isSelected = value === opt.id;
+          const colorLabel = isEn ? opt.labelEn : opt.label;
           return (
             <button
               key={opt.id || 'default'}
               type="button"
               onClick={() => onChange(opt.id)}
-              title={opt.label}
-              aria-label={`Цвет фона: ${opt.label}`}
+              title={colorLabel}
+              aria-label={tr(`Цвет фона: ${colorLabel}`, `Card color: ${colorLabel}`)}
               aria-pressed={isSelected}
               style={{
                 backgroundColor: opt.swatch,
@@ -68,6 +73,7 @@ interface TodoItemsEditorProps {
 }
 
 export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsEditorProps) {
+  const { tr, isEn } = useI18n();
   const [draftText, setDraftText] = useState('');
   const [draftPriority, setDraftPriority] = useState<TodoPriority>('medium');
 
@@ -113,7 +119,7 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
         <div className="p-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] space-y-1.5">
           <div className="flex items-center justify-between text-[12px]">
             <span className="font-medium text-[#2C313A] dark:text-[#E5E7EB]">
-              Выполнено {summary.completed} из {summary.total}
+              {tr(`Выполнено ${summary.completed} из ${summary.total}`, `Completed ${summary.completed} of ${summary.total}`)}
             </span>
             <span className="font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]">
               {summary.avgProgress}%
@@ -148,8 +154,16 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                   <button
                     type="button"
                     onClick={() => updateItem(item.id, { progress: done ? 0 : 100 })}
-                    title={done ? 'Снять отметку выполнения' : 'Отметить выполненной (100%)'}
-                    aria-label={done ? 'Снять отметку выполнения' : 'Отметить выполненной'}
+                    title={
+                      done
+                        ? tr('Снять отметку выполнения', 'Mark as incomplete')
+                        : tr('Отметить выполненной (100%)', 'Mark as done (100%)')
+                    }
+                    aria-label={
+                      done
+                        ? tr('Снять отметку выполнения', 'Mark as incomplete')
+                        : tr('Отметить выполненной', 'Mark as done')
+                    }
                     className={`mt-0.5 w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                       done
                         ? 'bg-[#16A34A] border-[#16A34A] text-white'
@@ -169,7 +183,7 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                     type="text"
                     value={item.text}
                     onChange={(e) => updateItem(item.id, { text: e.target.value })}
-                    placeholder="Текст задачи..."
+                    placeholder={tr('Текст задачи...', 'Task title...')}
                     className={`flex-1 min-w-0 bg-transparent text-[13px] leading-snug focus:outline-none ${
                       done
                         ? 'line-through text-[#8B929E] dark:text-[#747B88]'
@@ -184,8 +198,8 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                           type="button"
                           disabled={idx === 0}
                           onClick={() => moveItem(idx, -1)}
-                          title="Выше"
-                          aria-label="Переместить задачу выше"
+                          title={tr('Выше', 'Move up')}
+                          aria-label={tr('Переместить задачу выше', 'Move task up')}
                           className="w-6 h-6 rounded flex items-center justify-center text-[#8B929E] hover:text-[#181A1F] dark:hover:text-white hover:bg-[#ECEEF2] dark:hover:bg-[#32353B] disabled:opacity-30"
                         >
                           <ArrowUp className="w-3 h-3" />
@@ -194,8 +208,8 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                           type="button"
                           disabled={idx === items.length - 1}
                           onClick={() => moveItem(idx, 1)}
-                          title="Ниже"
-                          aria-label="Переместить задачу ниже"
+                          title={tr('Ниже', 'Move down')}
+                          aria-label={tr('Переместить задачу ниже', 'Move task down')}
                           className="w-6 h-6 rounded flex items-center justify-center text-[#8B929E] hover:text-[#181A1F] dark:hover:text-white hover:bg-[#ECEEF2] dark:hover:bg-[#32353B] disabled:opacity-30"
                         >
                           <ArrowDown className="w-3 h-3" />
@@ -205,8 +219,8 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                     <button
                       type="button"
                       onClick={() => removeItem(item.id)}
-                      title="Удалить задачу"
-                      aria-label="Удалить задачу"
+                      title={tr('Удалить задачу', 'Delete task')}
+                      aria-label={tr('Удалить задачу', 'Delete task')}
                       className="w-6 h-6 rounded flex items-center justify-center text-[#8B929E] hover:text-red-600 hover:bg-red-500/10 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -220,7 +234,7 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                   <div className="inline-flex items-center gap-1.5 shrink-0">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${prioMeta.dotClass}`} />
                     <select
-                      aria-label="Приоритет задачи"
+                      aria-label={tr('Приоритет задачи', 'Task priority')}
                       value={item.priority}
                       onChange={(e) =>
                         updateItem(item.id, { priority: e.target.value as TodoPriority })
@@ -229,7 +243,7 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                     >
                       {TODO_PRIORITY_ORDER.map((p) => (
                         <option key={p} value={p}>
-                          {TODO_PRIORITY_META[p].label}
+                          {isEn ? TODO_PRIORITY_META[p].labelEn : TODO_PRIORITY_META[p].label}
                         </option>
                       ))}
                     </select>
@@ -243,7 +257,7 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                       max={100}
                       step={5}
                       value={item.progress}
-                      aria-label={`Прогресс задачи ${item.text}`}
+                      aria-label={tr(`Прогресс задачи ${item.text}`, `Task progress: ${item.text}`)}
                       onChange={(e) =>
                         updateItem(item.id, { progress: Number(e.target.value) })
                       }
@@ -255,7 +269,7 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
                         min={0}
                         max={100}
                         value={item.progress}
-                        aria-label="Процент выполнения"
+                        aria-label={tr('Процент выполнения', 'Completion percentage')}
                         onChange={(e) => {
                           const val = e.target.value === '' ? 0 : Number(e.target.value);
                           if (!Number.isNaN(val)) updateItem(item.id, { progress: val });
@@ -284,18 +298,18 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
               handleAdd();
             }
           }}
-          placeholder="Добавить задачу и нажать Enter..."
+          placeholder={tr('Добавить задачу и нажать Enter...', 'Add task and press Enter...')}
           className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none"
         />
         <select
-          aria-label="Приоритет новой задачи"
+          aria-label={tr('Приоритет новой задачи', 'New task priority')}
           value={draftPriority}
           onChange={(e) => setDraftPriority(e.target.value as TodoPriority)}
           className="h-9 px-2 rounded-lg text-[12px] font-medium bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] text-[#2C313A] dark:text-[#D3D7DF] focus:border-[#0B72E7] focus:outline-none shrink-0"
         >
           {TODO_PRIORITY_ORDER.map((p) => (
             <option key={p} value={p}>
-              {TODO_PRIORITY_META[p].shortLabel}
+              {isEn ? TODO_PRIORITY_META[p].shortLabelEn : TODO_PRIORITY_META[p].shortLabel}
             </option>
           ))}
         </select>
@@ -303,8 +317,8 @@ export function TodoItemsEditor({ items, onChange, compact = false }: TodoItemsE
           type="button"
           onClick={handleAdd}
           disabled={!draftText.trim()}
-          title="Добавить задачу"
-          aria-label="Добавить задачу"
+          title={tr('Добавить задачу', 'Add task')}
+          aria-label={tr('Добавить задачу', 'Add task')}
           className="h-9 w-9 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />

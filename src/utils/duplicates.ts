@@ -1,4 +1,5 @@
 import type { Bookmark } from '../types';
+import { trStatic } from '../i18n';
 
 export interface DuplicateDiffFlags {
   collectionDiffers: boolean;
@@ -131,13 +132,13 @@ export function groupDuplicateBookmarks(
     };
 
     const diffLabels: string[] = [];
-    if (diffFlags.collectionDiffers) diffLabels.push('категория');
-    if (diffFlags.tagsDiffer) diffLabels.push('теги');
-    if (diffFlags.highlightsDiffer) diffLabels.push('цитаты');
-    if (diffFlags.offlineDiffers) diffLabels.push('офлайн-копия');
-    if (diffFlags.noteDiffers) diffLabels.push('заметка');
-    if (diffFlags.favoriteDiffers) diffLabels.push('избранное');
-    if (diffFlags.titleDiffers) diffLabels.push('название');
+    if (diffFlags.collectionDiffers) diffLabels.push(trStatic('категория', 'collection'));
+    if (diffFlags.tagsDiffer) diffLabels.push(trStatic('теги', 'tags'));
+    if (diffFlags.highlightsDiffer) diffLabels.push(trStatic('цитаты', 'highlights'));
+    if (diffFlags.offlineDiffers) diffLabels.push(trStatic('офлайн-копия', 'offline copy'));
+    if (diffFlags.noteDiffers) diffLabels.push(trStatic('заметка', 'note'));
+    if (diffFlags.favoriteDiffers) diffLabels.push(trStatic('избранное', 'favorite'));
+    if (diffFlags.titleDiffers) diffLabels.push(trStatic('название', 'title'));
 
     // Compute tags common to EVERY copy in the group
     const firstTagSet = new Set(items[0].tags.map((t) => t.trim()).filter(Boolean));
@@ -157,8 +158,8 @@ export function groupDuplicateBookmarks(
       const uniqueTags = bm.tags.filter((t) => !commonTagsSet.has(t.trim()));
       const sharedTags = bm.tags.filter((t) => commonTagsSet.has(t.trim()));
       const collectionLabel = bm.collection_id
-        ? collectionMap.get(bm.collection_id) || 'Папка'
-        : 'Несортированные';
+        ? collectionMap.get(bm.collection_id) || trStatic('Папка', 'Folder')
+        : trStatic('Несортированные', 'Unsorted');
 
       return {
         bookmark: bm,

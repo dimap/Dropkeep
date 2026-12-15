@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, Link2, Loader2, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
 
 interface NoteImagePickerProps {
   value: string;
@@ -12,6 +13,7 @@ const MAX_CLIENT_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 export function NoteImagePicker({ value, onChange, compact = false }: NoteImagePickerProps) {
+  const { tr } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
@@ -25,11 +27,11 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
 
     setError('');
     if (!ALLOWED_MIME_TYPES.has(file.type)) {
-      setError('Поддерживаются только PNG, JPEG, WebP и GIF');
+      setError(tr('Поддерживаются только PNG, JPEG, WebP и GIF', 'Only PNG, JPEG, WebP, and GIF are supported'));
       return;
     }
     if (file.size > MAX_CLIENT_IMAGE_BYTES) {
-      setError('Файл слишком большой (максимум 5 МБ)');
+      setError(tr('Файл слишком большой (максимум 5 МБ)', 'File is too large (max 5 MB)'));
       return;
     }
 
@@ -39,19 +41,19 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
       try {
         const dataUrl = typeof reader.result === 'string' ? reader.result : '';
         if (!dataUrl) {
-          throw new Error('Не удалось прочитать файл');
+          throw new Error(tr('Не удалось прочитать файл', 'Failed to read file'));
         }
         const res = await api.uploadImage(dataUrl);
         onChange(res.url);
         setShowUrlInput(false);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Не удалось загрузить изображение');
+        setError(err instanceof Error ? err.message : tr('Не удалось загрузить изображение', 'Failed to upload image'));
       } finally {
         setUploading(false);
       }
     };
     reader.onerror = () => {
-      setError('Ошибка чтения файла');
+      setError(tr('Ошибка чтения файла', 'Failed to read file'));
       setUploading(false);
     };
     reader.readAsDataURL(file);
@@ -65,7 +67,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
       return;
     }
     if (!/^https?:\/\/\S+$/i.test(trimmed)) {
-      setError('Укажите корректный URL изображения (http:// или https://)');
+      setError(tr('Укажите корректный URL изображения (http:// или https://)', 'Enter a valid image URL (http:// or https://)'));
       return;
     }
     onChange(trimmed);
@@ -77,7 +79,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-          Изображение (превью карточки)
+          {tr('Изображение (превью карточки)', 'Image (card preview)')}
         </label>
         {value && (
           <button
@@ -89,7 +91,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
             className="text-[11.5px] text-[#7A828F] hover:text-red-600 dark:hover:text-red-400 inline-flex items-center gap-1 transition-colors cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
-            <span>Удалить</span>
+            <span>{tr('Удалить', 'Remove')}</span>
           </button>
         )}
       </div>
@@ -111,7 +113,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
           >
             <img
               src={value}
-              alt="Превью заметки"
+              alt={tr('Превью заметки', 'Note preview')}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -129,7 +131,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
               ) : (
                 <Upload className="w-3.5 h-3.5" />
               )}
-              <span>{uploading ? 'Загрузка...' : 'Заменить файл'}</span>
+              <span>{uploading ? tr('Загрузка...', 'Uploading...') : tr('Заменить файл', 'Replace file')}</span>
             </button>
             <button
               type="button"
@@ -140,7 +142,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
               className="h-8 px-2.5 rounded-md border border-[#E2E5EB] dark:border-[#34373E] hover:border-[#0B72E7] text-[12px] text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>По ссылке</span>
+              <span>{tr('По ссылке', 'By URL')}</span>
             </button>
           </div>
         </div>
@@ -157,7 +159,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
             ) : (
               <ImagePlus className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF]" />
             )}
-            <span>{uploading ? 'Загрузка...' : 'Загрузить изображение'}</span>
+            <span>{uploading ? tr('Загрузка...', 'Uploading...') : tr('Загрузить изображение', 'Upload image')}</span>
           </button>
 
           <button
@@ -166,7 +168,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
             className="h-9 px-3 rounded-lg border border-[#E2E5EB] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Link2 className="w-3.5 h-3.5" />
-            <span>Вставить URL</span>
+            <span>{tr('Вставить URL', 'Paste URL')}</span>
           </button>
         </div>
       )}
@@ -191,7 +193,7 @@ export function NoteImagePicker({ value, onChange, compact = false }: NoteImageP
             onClick={applyUrlDraft}
             className="h-8 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12px] font-medium shrink-0"
           >
-            Ок
+            {tr('Ок', 'OK')}
           </button>
         </div>
       )}

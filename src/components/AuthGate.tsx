@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useState, type CSSProperties, type FormEvent } from 'react';
 import { api, setAuthToken } from '../api';
+import { useI18n } from '../i18n';
 import { DropkeepLogo } from './DropkeepLogo';
 import './AuthGate.css';
 
@@ -56,6 +57,7 @@ interface AuthGateProps {
 }
 
 export function AuthGate({ onAuthenticated }: AuthGateProps) {
+  const { lang, setLang, tr } = useI18n();
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState('');
@@ -72,7 +74,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
       setAuthToken(res.token);
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Неверный пароль');
+      setError(err instanceof Error ? err.message : tr('Неверный пароль', 'Invalid password'));
     } finally {
       setLoading(false);
     }
@@ -80,8 +82,12 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
 
   const PasswordIcon = passwordVisible ? EyeOff : Eye;
   const MotionIcon = backgroundPaused ? Play : Pause;
-  const passwordAction = passwordVisible ? 'Скрыть пароль' : 'Показать пароль';
-  const motionAction = backgroundPaused ? 'Возобновить анимацию фона' : 'Приостановить анимацию фона';
+  const passwordAction = passwordVisible
+    ? tr('Скрыть пароль', 'Hide password')
+    : tr('Показать пароль', 'Show password');
+  const motionAction = backgroundPaused
+    ? tr('Возобновить анимацию фона', 'Resume background animation')
+    : tr('Приостановить анимацию фона', 'Pause background animation');
 
   return (
     <main className="auth-screen relative isolate grid min-h-dvh grid-cols-1 place-items-center px-4 pt-24 pb-20 sm:px-6">
@@ -110,6 +116,35 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         <span>Dropkeep</span>
       </div>
 
+      <div
+        role="group"
+        aria-label={tr('Выбор языка', 'Language')}
+        className="absolute end-4 top-5 inline-flex items-center rounded-full border border-[#DCE6F6] bg-white/85 p-0.5 text-xs font-semibold shadow-xs backdrop-blur-xs sm:end-7 dark:border-[#465570] dark:bg-[#191F2A]/85"
+      >
+        <button
+          type="button"
+          onClick={() => setLang('ru')}
+          className={`cursor-pointer rounded-full px-2.5 py-1 transition-colors ${
+            lang === 'ru'
+              ? 'bg-[#0566E5] text-white'
+              : 'text-[#50617B] hover:text-[#15243B] dark:text-[#B2BDD2] dark:hover:text-white'
+          }`}
+        >
+          RU
+        </button>
+        <button
+          type="button"
+          onClick={() => setLang('en')}
+          className={`cursor-pointer rounded-full px-2.5 py-1 transition-colors ${
+            lang === 'en'
+              ? 'bg-[#0566E5] text-white'
+              : 'text-[#50617B] hover:text-[#15243B] dark:text-[#B2BDD2] dark:hover:text-white'
+          }`}
+        >
+          EN
+        </button>
+      </div>
+
       <form
         onSubmit={handleSubmit}
         aria-labelledby="auth-title"
@@ -118,13 +153,17 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
       >
         <div className="grid gap-2">
           <h1 id="auth-title" className="text-[clamp(1.75rem,5vw,2.25rem)] leading-tight font-bold tracking-[-0.045em] text-balance">
-            Вход в Dropkeep
+            {tr('Вход в Dropkeep', 'Sign in to Dropkeep')}
           </h1>
-          <p className="text-sm text-[#50617B] dark:text-[#B2BDD2]">Введите мастер-пароль сервера.</p>
+          <p className="text-sm text-[#50617B] dark:text-[#B2BDD2]">
+            {tr('Введите мастер-пароль сервера.', 'Enter the server master password.')}
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-2">
-          <label htmlFor="auth-password" className="text-sm font-semibold">Мастер-пароль</label>
+          <label htmlFor="auth-password" className="text-sm font-semibold">
+            {tr('Мастер-пароль', 'Master password')}
+          </label>
           <div className="flex min-h-12 items-center rounded-[10px] border border-[#CCD6E6] bg-[#F8FAFF] pe-0.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#0566E5] dark:border-[#53627E] dark:bg-[#121925] dark:focus-within:outline-[#74ADFF]">
             <input
               id="auth-password"
@@ -136,7 +175,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                 setPassword(e.target.value);
                 setError('');
               }}
-              placeholder="Введите пароль"
+              placeholder={tr('Введите пароль', 'Enter password')}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? 'auth-password-error' : undefined}
               readOnly={loading}
@@ -167,7 +206,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           disabled={loading || !password}
           className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0566E5] px-4 py-2.5 text-sm font-semibold text-white enabled:hover:bg-[#0459C9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0566E5] disabled:cursor-not-allowed disabled:opacity-65 motion-safe:transition-colors dark:focus-visible:outline-[#74ADFF]"
         >
-          {loading ? 'Проверка…' : 'Войти'}
+          {loading ? tr('Проверка…', 'Checking…') : tr('Войти', 'Sign in')}
           {!loading && <ArrowRight className="size-4" aria-hidden="true" />}
         </button>
       </form>

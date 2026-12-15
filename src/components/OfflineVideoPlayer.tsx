@@ -21,6 +21,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export interface LoadedSubtitleTrack {
   filename: string;
@@ -71,6 +72,7 @@ const PREFS_KEY = 'dropkeep_video_player_prefs';
 const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
   id: SubtitleStyle;
   label: string;
+  labelEn: string;
   boxClass: string;
   boxTextShadow?: string;
   swatchClass: string;
@@ -79,6 +81,7 @@ const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
   {
     id: 'dark',
     label: 'Классика',
+    labelEn: 'Classic',
     boxClass: 'bg-black/78 text-white shadow-lg',
     swatchClass: 'bg-black/85 text-white border-white/25',
     activeWordClass: 'text-[#FDE047]',
@@ -86,6 +89,7 @@ const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
   {
     id: 'outline',
     label: 'Контур',
+    labelEn: 'Outline',
     boxClass: 'bg-transparent text-white',
     boxTextShadow:
       '0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9)',
@@ -95,6 +99,7 @@ const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
   {
     id: 'yellow',
     label: 'Жёлтый',
+    labelEn: 'Yellow',
     boxClass: 'bg-transparent text-[#FDE047]',
     boxTextShadow:
       '0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9)',
@@ -104,6 +109,7 @@ const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
   {
     id: 'light',
     label: 'Светлый',
+    labelEn: 'Light',
     boxClass: 'bg-white/92 text-[#111827] shadow-lg',
     swatchClass: 'bg-white text-[#111827] border-white',
     activeWordClass: 'text-[#0B72E7]',
@@ -111,6 +117,7 @@ const SUBTITLE_STYLE_OPTIONS: ReadonlyArray<{
   {
     id: 'contrast',
     label: 'Контраст',
+    labelEn: 'Contrast',
     boxClass: 'bg-black/94 text-[#FDE047] border border-white/15 shadow-lg',
     swatchClass: 'bg-black text-[#FDE047] border-white/30',
     activeWordClass: 'text-white underline decoration-2 underline-offset-4',
@@ -363,6 +370,7 @@ export function OfflineVideoPlayer({
   chapters = [],
   seekRequest,
 }: OfflineVideoPlayerProps) {
+  const { isEn, tr } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
@@ -842,7 +850,7 @@ export function OfflineVideoPlayer({
             )}
             <span className="text-[13px] font-semibold tabular-nums">
               {tapSeekFeedback.side === 'left' ? '-' : '+'}
-              {tapSeekFeedback.seconds} сек
+              {tapSeekFeedback.seconds} {tr('сек', 'sec')}
             </span>
           </div>
         </div>
@@ -905,7 +913,7 @@ export function OfflineVideoPlayer({
               if (Date.now() - controlsRevealedAtRef.current < 420) return;
               togglePlay();
             }}
-            aria-label={playing ? 'Пауза' : 'Воспроизвести видео'}
+            aria-label={playing ? tr('Пауза', 'Pause') : tr('Воспроизвести видео', 'Play video')}
             className="pointer-events-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center shadow-2xl transition-transform hover:scale-105 cursor-pointer"
           >
             {playing ? (
@@ -925,7 +933,7 @@ export function OfflineVideoPlayer({
         >
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
-              Скорость воспроизведения
+              {tr('Скорость воспроизведения', 'Playback speed')}
             </div>
             <div className="grid grid-cols-5 gap-1">
               {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
@@ -949,7 +957,7 @@ export function OfflineVideoPlayer({
             <>
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
-                  Субтитры
+                  {tr('Субтитры', 'Subtitles')}
                 </div>
                 <div className="space-y-1 max-h-24 overflow-y-auto">
                   <button
@@ -957,7 +965,7 @@ export function OfflineVideoPlayer({
                     onClick={() => setPrefs((p) => ({ ...p, subtitlesEnabled: false }))}
                     className="w-full px-2 py-1.5 rounded-md flex items-center justify-between hover:bg-white/10 transition-colors text-left cursor-pointer"
                   >
-                    <span>Выкл</span>
+                    <span>{tr('Выкл', 'Off')}</span>
                     {!prefs.subtitlesEnabled && <Check className="w-3.5 h-3.5 text-[#60A5FA]" />}
                   </button>
                   {subtitles.map((sub) => {
@@ -974,7 +982,7 @@ export function OfflineVideoPlayer({
                       >
                         <span className="truncate">
                           {sub.label}
-                          {sub.isAuto ? ' (авто)' : ''}
+                          {sub.isAuto ? tr(' (авто)', ' (auto)') : ''}
                         </span>
                         {active && <Check className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />}
                       </button>
@@ -985,16 +993,17 @@ export function OfflineVideoPlayer({
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
-                  Стиль субтитров
+                  {tr('Стиль субтитров', 'Subtitle style')}
                 </div>
                 <div className="grid grid-cols-5 gap-1">
                   {SUBTITLE_STYLE_OPTIONS.map((st) => {
                     const active = prefs.subtitleStyle === st.id;
+                    const styleLabel = isEn ? st.labelEn : st.label;
                     return (
                       <button
                         key={st.id}
                         type="button"
-                        title={st.label}
+                        title={styleLabel}
                         onClick={() => setPrefs((p) => ({ ...p, subtitleStyle: st.id }))}
                         className={`flex flex-col items-center gap-0.5 py-1 rounded-md border transition-colors cursor-pointer ${
                           active
@@ -1005,10 +1014,10 @@ export function OfflineVideoPlayer({
                         <span
                           className={`w-7 h-5 rounded text-[11px] font-semibold flex items-center justify-center border ${st.swatchClass}`}
                         >
-                          Аа
+                          {isEn ? 'Aa' : 'Аа'}
                         </span>
                         <span className="text-[9.5px] leading-none text-white/80 truncate max-w-full px-0.5">
-                          {st.label}
+                          {styleLabel}
                         </span>
                       </button>
                     );
@@ -1017,7 +1026,9 @@ export function OfflineVideoPlayer({
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-0.5">
-                <span className="text-[11.5px] text-white/85">Прогресс слов (караоке)</span>
+                <span className="text-[11.5px] text-white/85">
+                  {tr('Прогресс слов (караоке)', 'Word progress (karaoke)')}
+                </span>
                 <div className="grid grid-cols-2 gap-1 shrink-0">
                   <button
                     type="button"
@@ -1028,7 +1039,7 @@ export function OfflineVideoPlayer({
                         : 'bg-white/10 hover:bg-white/20 text-white/80'
                     }`}
                   >
-                    Выкл
+                    {tr('Выкл', 'Off')}
                   </button>
                   <button
                     type="button"
@@ -1039,21 +1050,21 @@ export function OfflineVideoPlayer({
                         : 'bg-white/10 hover:bg-white/20 text-white/80'
                     }`}
                   >
-                    Вкл
+                    {tr('Вкл', 'On')}
                   </button>
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
-                  Размер субтитров
+                  {tr('Размер субтитров', 'Subtitle size')}
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   {(
                     [
-                      { id: 'sm', label: 'Мелкий' },
-                      { id: 'md', label: 'Обычный' },
-                      { id: 'lg', label: 'Крупный' },
+                      { id: 'sm', label: tr('Мелкий', 'Small') },
+                      { id: 'md', label: tr('Обычный', 'Normal') },
+                      { id: 'lg', label: tr('Крупный', 'Large') },
                     ] as const
                   ).map((sz) => (
                     <button
@@ -1074,14 +1085,14 @@ export function OfflineVideoPlayer({
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-white/60">
-                  Положение субтитров
+                  {tr('Положение субтитров', 'Subtitle position')}
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   {(
                     [
-                      { id: 'bottom', label: 'Снизу' },
-                      { id: 'middle', label: 'В центре' },
-                      { id: 'top', label: 'Сверху' },
+                      { id: 'bottom', label: tr('Снизу', 'Bottom') },
+                      { id: 'middle', label: tr('В центре', 'Center') },
+                      { id: 'top', label: tr('Сверху', 'Top') },
                     ] as const
                   ).map((pos) => (
                     <button
@@ -1173,7 +1184,7 @@ export function OfflineVideoPlayer({
             <button
               type="button"
               onClick={togglePlay}
-              aria-label={playing ? 'Пауза' : 'Воспроизвести'}
+              aria-label={playing ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play')}
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-white/15 transition-colors cursor-pointer shrink-0"
             >
               {playing ? (
@@ -1186,8 +1197,8 @@ export function OfflineVideoPlayer({
             <button
               type="button"
               onClick={() => seekBy(-10)}
-              title="Назад 10 сек"
-              aria-label="Назад 10 секунд"
+              title={tr('Назад 10 сек', 'Back 10s')}
+              aria-label={tr('Назад 10 секунд', 'Seek back 10 seconds')}
               className="hidden sm:flex w-8 h-8 rounded-md items-center justify-center hover:bg-white/15 transition-colors cursor-pointer shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -1196,8 +1207,8 @@ export function OfflineVideoPlayer({
             <button
               type="button"
               onClick={() => seekBy(10)}
-              title="Вперёд 10 сек"
-              aria-label="Вперёд 10 секунд"
+              title={tr('Вперёд 10 сек', 'Forward 10s')}
+              aria-label={tr('Вперёд 10 секунд', 'Seek forward 10 seconds')}
               className="hidden sm:flex w-8 h-8 rounded-md items-center justify-center hover:bg-white/15 transition-colors cursor-pointer shrink-0"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -1207,7 +1218,7 @@ export function OfflineVideoPlayer({
               <button
                 type="button"
                 onClick={toggleMute}
-                aria-label={muted || volume === 0 ? 'Включить звук' : 'Выключить звук'}
+                aria-label={muted || volume === 0 ? tr('Включить звук', 'Unmute') : tr('Выключить звук', 'Mute')}
                 className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-white/15 transition-colors cursor-pointer"
               >
                 {muted || volume === 0 ? (
@@ -1222,7 +1233,7 @@ export function OfflineVideoPlayer({
                 max={1}
                 step={0.05}
                 value={muted ? 0 : volume}
-                aria-label="Громкость"
+                aria-label={tr('Громкость', 'Volume')}
                 onChange={(e) => handleVolumeChange(Number.parseFloat(e.target.value))}
                 className="hidden sm:block w-14 accent-white cursor-pointer"
               />
@@ -1244,8 +1255,12 @@ export function OfflineVideoPlayer({
               <button
                 type="button"
                 onClick={() => setPrefs((p) => ({ ...p, subtitlesEnabled: !p.subtitlesEnabled }))}
-                title={prefs.subtitlesEnabled ? 'Скрыть субтитры (C)' : 'Показать субтитры (C)'}
-                aria-label="Переключить субтитры"
+                title={
+                  prefs.subtitlesEnabled
+                    ? tr('Скрыть субтитры (C)', 'Hide subtitles (C)')
+                    : tr('Показать субтитры (C)', 'Show subtitles (C)')
+                }
+                aria-label={tr('Переключить субтитры', 'Toggle subtitles')}
                 className={`h-8 px-2 rounded-md flex items-center justify-center transition-colors cursor-pointer relative ${
                   prefs.subtitlesEnabled
                     ? 'text-white hover:bg-white/15'
@@ -1262,8 +1277,8 @@ export function OfflineVideoPlayer({
             <button
               type="button"
               onClick={() => setSettingsOpen((v) => !v)}
-              title="Настройки плеера (скорость, субтитры)"
-              aria-label="Настройки плеера"
+              title={tr('Настройки плеера (скорость, субтитры)', 'Player settings (speed, subtitles)')}
+              aria-label={tr('Настройки плеера', 'Player settings')}
               className={`w-8 h-8 rounded-md flex items-center justify-center hover:bg-white/15 transition-colors cursor-pointer ${
                 settingsOpen ? 'bg-white/20' : ''
               }`}
@@ -1275,8 +1290,8 @@ export function OfflineVideoPlayer({
               <button
                 type="button"
                 onClick={togglePip}
-                title="Картинка в картинке"
-                aria-label="Картинка в картинке"
+                title={tr('Картинка в картинке', 'Picture-in-Picture')}
+                aria-label={tr('Картинка в картинке', 'Picture-in-Picture')}
                 className="hidden sm:flex w-8 h-8 rounded-md items-center justify-center hover:bg-white/15 transition-colors cursor-pointer"
               >
                 <PictureInPicture2 className="w-4 h-4" />
@@ -1286,8 +1301,12 @@ export function OfflineVideoPlayer({
             <button
               type="button"
               onClick={toggleFullscreen}
-              title={isFullscreen ? 'Выйти из полноэкранного режима (F)' : 'На весь экран (F)'}
-              aria-label="Полноэкранный режим"
+              title={
+                isFullscreen
+                  ? tr('Выйти из полноэкранного режима (F)', 'Exit fullscreen (F)')
+                  : tr('На весь экран (F)', 'Fullscreen (F)')
+              }
+              aria-label={tr('Полноэкранный режим', 'Fullscreen')}
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-white/15 transition-colors cursor-pointer"
             >
               {isFullscreen ? (

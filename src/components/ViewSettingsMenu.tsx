@@ -7,23 +7,24 @@ import {
   LayoutGrid,
   List,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 import type { DisplayFields, ViewMode } from '../types';
 
-export const VIEW_MODES: Array<{ id: ViewMode; label: string; icon: typeof List }> = [
-  { id: 'list', label: 'Список', icon: List },
-  { id: 'grid', label: 'Карточки', icon: LayoutGrid },
-  { id: 'headlines', label: 'Заголовки', icon: AlignJustify },
-  { id: 'masonry', label: 'Плитка', icon: Columns3 },
+export const VIEW_MODES: Array<{ id: ViewMode; label: string; labelEn: string; icon: typeof List }> = [
+  { id: 'list', label: 'Список', labelEn: 'List', icon: List },
+  { id: 'grid', label: 'Карточки', labelEn: 'Cards', icon: LayoutGrid },
+  { id: 'headlines', label: 'Заголовки', labelEn: 'Headlines', icon: AlignJustify },
+  { id: 'masonry', label: 'Плитка', labelEn: 'Masonry', icon: Columns3 },
 ];
 
-const FIELD_ITEMS: Array<{ key: keyof DisplayFields; label: string }> = [
-  { key: 'cover', label: 'Обложка' },
-  { key: 'title', label: 'Название' },
-  { key: 'note', label: 'Заметка' },
-  { key: 'excerpt', label: 'Описание' },
-  { key: 'highlights', label: 'Цитаты' },
-  { key: 'tags', label: 'Теги' },
-  { key: 'info', label: 'Информация о закладке' },
+const FIELD_ITEMS: Array<{ key: keyof DisplayFields; label: string; labelEn: string }> = [
+  { key: 'cover', label: 'Обложка', labelEn: 'Cover' },
+  { key: 'title', label: 'Название', labelEn: 'Title' },
+  { key: 'note', label: 'Заметка', labelEn: 'Note' },
+  { key: 'excerpt', label: 'Описание', labelEn: 'Description' },
+  { key: 'highlights', label: 'Цитаты', labelEn: 'Highlights' },
+  { key: 'tags', label: 'Теги', labelEn: 'Tags' },
+  { key: 'info', label: 'Информация о закладке', labelEn: 'Bookmark info' },
 ];
 
 interface ViewSettingsMenuProps {
@@ -53,10 +54,12 @@ export function ViewSettingsMenu({
   onColumnCountChange,
   onResetContextView,
 }: ViewSettingsMenuProps) {
+  const { tr, isEn } = useI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const activeMode = VIEW_MODES.find((m) => m.id === viewMode) || VIEW_MODES[1];
+  const activeModeLabel = isEn ? activeMode.labelEn : activeMode.label;
   const ActiveIcon = activeMode.icon;
   const supportsColumns = viewMode === 'grid' || viewMode === 'masonry';
 
@@ -84,7 +87,7 @@ export function ViewSettingsMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label="Настройки вида отображения"
+        aria-label={tr('Настройки вида отображения', 'View display settings')}
         className={`rounded-lg flex items-center gap-1.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
           compact
             ? 'h-8 px-2.5 text-[12px] bg-[#F4F5F7] dark:bg-[#2A2C31] text-[#2C313A] dark:text-[#E5E7EB]'
@@ -92,7 +95,7 @@ export function ViewSettingsMenu({
         } ${open ? 'bg-[#F3F4F6] dark:bg-[#2B2D32] text-[#181A1F] dark:text-white' : ''}`}
       >
         <ActiveIcon className="w-4 h-4 shrink-0" strokeWidth={1.85} />
-        <span>{activeMode.label}</span>
+        <span>{activeModeLabel}</span>
         <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
       </button>
 
@@ -105,7 +108,7 @@ export function ViewSettingsMenu({
           {contextLabel && (
             <div className="px-3.5 pt-0.5 pb-1.5 mb-1.5 border-b border-[#ECEEF2] dark:border-[#34363E] flex items-center justify-between gap-2">
               <span className="text-[11.5px] font-medium text-[#7A828F] dark:text-[#8E94A0] truncate">
-                Вид: {contextLabel}
+                {tr(`Вид: ${contextLabel}`, `View: ${contextLabel}`)}
               </span>
               {isCustomForContext && onResetContextView && (
                 <button
@@ -113,7 +116,7 @@ export function ViewSettingsMenu({
                   onClick={onResetContextView}
                   className="text-[11px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0 cursor-pointer"
                 >
-                  Сбросить
+                  {tr('Сбросить', 'Reset')}
                 </button>
               )}
             </div>
@@ -124,6 +127,7 @@ export function ViewSettingsMenu({
             {VIEW_MODES.map((m) => {
               const Icon = m.icon;
               const isSelected = viewMode === m.id;
+              const modeLabel = isEn ? m.labelEn : m.label;
               return (
                 <button
                   key={m.id}
@@ -137,7 +141,7 @@ export function ViewSettingsMenu({
                 >
                   <span className="flex items-center gap-2.5">
                     <Icon className="w-4 h-4 shrink-0" strokeWidth={1.85} />
-                    <span>{m.label}</span>
+                    <span>{modeLabel}</span>
                   </span>
                   {isSelected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />}
                 </button>
@@ -148,10 +152,10 @@ export function ViewSettingsMenu({
           {/* Divider */}
           <div className="my-2 border-t border-[#ECEEF2] dark:border-[#34363E]" />
 
-          {/* Section 2: Raindrop "Показать в ..." Checklist */}
+          {/* Section 2: Raindrop "Show in ..." Checklist */}
           <div className="px-3.5 pb-1">
             <div className="text-[12px] font-medium text-[#8B929E] dark:text-[#8E94A0] mb-2">
-              Показать в {activeMode.label}
+              {tr(`Показать в ${activeModeLabel}`, `Show in ${activeModeLabel}`)}
             </div>
             <div className="space-y-1">
               {FIELD_ITEMS.map((item) => {
@@ -175,7 +179,7 @@ export function ViewSettingsMenu({
                       {checked && <Check className="w-3 h-3" strokeWidth={3} />}
                     </span>
                     <span className="text-[13px] text-[#181A1F] dark:text-[#ECEEF2]">
-                      {item.label}
+                      {isEn ? item.labelEn : item.label}
                     </span>
                   </button>
                 );
@@ -189,9 +193,9 @@ export function ViewSettingsMenu({
               <div className="my-2 border-t border-[#ECEEF2] dark:border-[#34363E]" />
               <div className="px-3.5 pt-0.5 pb-1">
                 <div className="flex items-center justify-between text-[12px] text-[#8B929E] dark:text-[#8E94A0] mb-2">
-                  <span>Столбцы</span>
+                  <span>{tr('Столбцы', 'Columns')}</span>
                   <span className="tabular-nums">
-                    {columnCount === 0 ? 'Авто' : columnCount}
+                    {columnCount === 0 ? tr('Авто', 'Auto') : columnCount}
                   </span>
                 </div>
                 <div className="grid grid-cols-7 gap-1">
@@ -201,7 +205,7 @@ export function ViewSettingsMenu({
                       <button
                         key={n}
                         type="button"
-                        title={n === 0 ? 'Автоматически' : `${n} столбц.`}
+                        title={n === 0 ? tr('Автоматически', 'Automatic') : tr(`${n} столбц.`, `${n} col.`)}
                         onClick={() => onColumnCountChange(n)}
                         className={`h-7 rounded-md text-[12px] font-medium tabular-nums transition-colors ${
                           active
@@ -209,7 +213,7 @@ export function ViewSettingsMenu({
                             : 'bg-[#F3F4F6] dark:bg-[#31333B] text-[#2C313A] dark:text-[#D3D7DF] hover:bg-[#E5E7EB] dark:hover:bg-[#3D404A]'
                         }`}
                       >
-                        {n === 0 ? 'А' : n}
+                        {n === 0 ? (isEn ? 'A' : 'А') : n}
                       </button>
                     );
                   })}

@@ -50,6 +50,7 @@ import type {
 } from '../types';
 import { formatBytes } from '../utils/icons';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useI18n } from '../i18n';
 
 function getDefaultAppBaseUrl(): string {
   if (typeof window === 'undefined') return 'http://localhost:3000';
@@ -93,7 +94,7 @@ interface SettingsModalProps {
   onAuthChanged: (status: AuthStatus) => void;
 }
 
-const DOCKER_COMPOSE_SNIPPET = `services:
+const DOCKER_COMPOSE_SNIPPET_RU = `services:
   dropkeep:
     image: ghcr.io/dimap/dropkeep:latest
     container_name: dropkeep
@@ -128,7 +129,42 @@ const DOCKER_COMPOSE_SNIPPET = `services:
 volumes:
   dropkeep_data:`;
 
-const AI_ENV_SNIPPET = `# OpenAI / OpenRouter / DeepSeek / LiteLLM:
+const DOCKER_COMPOSE_SNIPPET_EN = `services:
+  dropkeep:
+    image: ghcr.io/dimap/dropkeep:latest
+    container_name: dropkeep
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/data
+      # Optional: proxy for metadata scraper & offline snapshots (HTTP/HTTPS/SOCKS5):
+      # SCRAPER_PROXY_MODE=fallback (default — only when direct request fails) or always
+      # - SCRAPER_PROXY_URL=socks5h://gluetun:1080
+      # - SCRAPER_PROXY_MODE=fallback
+      # Custom OpenAI-compatible AI model (OpenAI / OpenRouter / Ollama / vLLM):
+      - AI_API_URL=\${AI_API_URL:-}
+      - AI_API_KEY=\${AI_API_KEY:-}
+      - AI_MODEL=\${AI_MODEL:-}
+      # Uncomment to enable password protection:
+      # - APP_PASSWORD=your-strong-password
+    volumes:
+      - dropkeep_data:/data
+
+  # Gotenberg is NO LONGER required for offline copies (full styled HTML snapshots work built-in).
+  # Only needed if you want rendered cover screenshots for sites without og:image:
+  # docker compose --profile screenshots up -d
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: dropkeep-gotenberg
+    profiles: ["screenshots"]
+    restart: unless-stopped
+
+volumes:
+  dropkeep_data:`;
+
+const AI_ENV_SNIPPET_RU = `# OpenAI / OpenRouter / DeepSeek / LiteLLM:
 AI_API_URL=https://openrouter.ai/api/v1
 AI_API_KEY=your-api-key
 AI_MODEL=openai/gpt-4o-mini
@@ -138,9 +174,20 @@ AI_MODEL=openai/gpt-4o-mini
 # AI_API_KEY=
 # AI_MODEL=qwen2.5:7b`;
 
+const AI_ENV_SNIPPET_EN = `# OpenAI / OpenRouter / DeepSeek / LiteLLM:
+AI_API_URL=https://openrouter.ai/api/v1
+AI_API_KEY=your-api-key
+AI_MODEL=openai/gpt-4o-mini
+
+# Or local Ollama on your server (API key optional):
+# AI_API_URL=http://host.docker.internal:11434/v1
+# AI_API_KEY=
+# AI_MODEL=qwen2.5:7b`;
+
 const THEME_OPTIONS: Array<{
   id: AppTheme;
   label: string;
+  labelEn: string;
   sidebarBg: string;
   sidebarLine: string;
   mainBg: string;
@@ -149,6 +196,7 @@ const THEME_OPTIONS: Array<{
   {
     id: 'light',
     label: 'Светлая',
+    labelEn: 'Light',
     sidebarBg: '#F1F3F6',
     sidebarLine: '#C5CCD6',
     mainBg: '#FFFFFF',
@@ -157,6 +205,7 @@ const THEME_OPTIONS: Array<{
   {
     id: 'dark',
     label: 'Тёмная',
+    labelEn: 'Dark',
     sidebarBg: '#1E2024',
     sidebarLine: '#484D57',
     mainBg: '#2A2C32',
@@ -165,6 +214,7 @@ const THEME_OPTIONS: Array<{
   {
     id: 'dark-sidebar',
     label: 'Тёмная панель',
+    labelEn: 'Dark sidebar',
     sidebarBg: '#1E2024',
     sidebarLine: '#4F5561',
     mainBg: '#FFFFFF',
@@ -173,6 +223,7 @@ const THEME_OPTIONS: Array<{
   {
     id: 'sepia',
     label: 'Сепия',
+    labelEn: 'Sepia',
     sidebarBg: '#EFE5CE',
     sidebarLine: '#C2B496',
     mainBg: '#FAF5E8',
@@ -183,39 +234,81 @@ const THEME_OPTIONS: Array<{
 const FALLBACK_COVER_OPTIONS: Array<{
   id: FallbackCoverStyle;
   label: string;
+  labelEn: string;
   description: string;
+  descriptionEn: string;
 }> = [
-  { id: 'minimal', label: 'Спокойный', description: 'Ровный нейтральный фон без узора' },
-  { id: 'soft-tint', label: 'Оттенок', description: 'Мягкий пастельный тон по сайту' },
-  { id: 'monochrome', label: 'Монохром', description: 'Буква домена на сдержанном фоне' },
-  { id: 'paper', label: 'Тёплый', description: 'Кремовая бумага для глаз' },
-  { id: 'dots', label: 'Точки', description: 'Деликатная еле заметная сетка' },
+  {
+    id: 'minimal',
+    label: 'Спокойный',
+    labelEn: 'Minimal',
+    description: 'Ровный нейтральный фон без узора',
+    descriptionEn: 'Clean neutral background without pattern',
+  },
+  {
+    id: 'soft-tint',
+    label: 'Оттенок',
+    labelEn: 'Tint',
+    description: 'Мягкий пастельный тон по сайту',
+    descriptionEn: 'Soft pastel tint derived from domain',
+  },
+  {
+    id: 'monochrome',
+    label: 'Монохром',
+    labelEn: 'Monochrome',
+    description: 'Буква домена на сдержанном фоне',
+    descriptionEn: 'Domain initial on muted background',
+  },
+  {
+    id: 'paper',
+    label: 'Тёплый',
+    labelEn: 'Warm paper',
+    description: 'Кремовая бумага для глаз',
+    descriptionEn: 'Gentle cream paper texture',
+  },
+  {
+    id: 'dots',
+    label: 'Точки',
+    labelEn: 'Dots',
+    description: 'Деликатная еле заметная сетка',
+    descriptionEn: 'Subtle dotted grid pattern',
+  },
 ];
 
 const CARD_BUTTON_OPTIONS: Array<{
   id: CardButtonId;
   label: string;
+  labelEn: string;
   icon: typeof Pencil;
 }> = [
-  { id: 'edit', label: 'Редактировать', icon: Pencil },
-  { id: 'open', label: 'Открыть сайт', icon: ExternalLink },
-  { id: 'copy', label: 'Копировать ссылку', icon: Copy },
-  { id: 'pdf', label: 'Офлайн-копия', icon: FileDown },
-  { id: 'favorite', label: 'Избранное', icon: Star },
-  { id: 'trash', label: 'В корзину', icon: Trash2 },
+  { id: 'edit', label: 'Редактировать', labelEn: 'Edit', icon: Pencil },
+  { id: 'open', label: 'Открыть сайт', labelEn: 'Open website', icon: ExternalLink },
+  { id: 'copy', label: 'Копировать ссылку', labelEn: 'Copy link', icon: Copy },
+  { id: 'pdf', label: 'Офлайн-копия', labelEn: 'Offline copy', icon: FileDown },
+  { id: 'favorite', label: 'Избранное', labelEn: 'Favorite', icon: Star },
+  { id: 'trash', label: 'В корзину', labelEn: 'Move to Trash', icon: Trash2 },
 ];
 
-const VIEW_MODE_OPTIONS: Array<{ id: ViewMode; label: string; icon: typeof LayoutGrid }> = [
-  { id: 'grid', label: 'Карточки', icon: LayoutGrid },
-  { id: 'masonry', label: 'Плитка', icon: LayoutGrid },
-  { id: 'list', label: 'Список', icon: LayoutList },
-  { id: 'headlines', label: 'Заголовки', icon: Rows3 },
+const VIEW_MODE_OPTIONS: Array<{
+  id: ViewMode;
+  label: string;
+  labelEn: string;
+  icon: typeof LayoutGrid;
+}> = [
+  { id: 'grid', label: 'Карточки', labelEn: 'Grid', icon: LayoutGrid },
+  { id: 'masonry', label: 'Плитка', labelEn: 'Masonry', icon: LayoutGrid },
+  { id: 'list', label: 'Список', labelEn: 'List', icon: LayoutList },
+  { id: 'headlines', label: 'Заголовки', labelEn: 'Headlines', icon: Rows3 },
 ];
 
-const CLICK_ACTION_OPTIONS: Array<{ id: BookmarkClickAction; label: string }> = [
-  { id: 'new_tab', label: 'Открыть в новой вкладке' },
-  { id: 'same_tab', label: 'Открыть в текущей вкладке' },
-  { id: 'inspector', label: 'Открыть предпросмотр' },
+const CLICK_ACTION_OPTIONS: Array<{
+  id: BookmarkClickAction;
+  label: string;
+  labelEn: string;
+}> = [
+  { id: 'new_tab', label: 'Открыть в новой вкладке', labelEn: 'Open in new tab' },
+  { id: 'same_tab', label: 'Открыть в текущей вкладке', labelEn: 'Open in current tab' },
+  { id: 'inspector', label: 'Открыть предпросмотр', labelEn: 'Open inspector panel' },
 ];
 
 export function SettingsModal({
@@ -227,6 +320,7 @@ export function SettingsModal({
   onDataChanged,
   onAuthChanged,
 }: SettingsModalProps) {
+  const { lang, isEn, tr, setLang } = useI18n();
   const [tab, setTab] = useState<'app' | 'data' | 'tools' | 'security'>('app');
 
   // Data tab state
@@ -268,13 +362,14 @@ export function SettingsModal({
 
   const handleDownloadBookmarkletHtml = () => {
     const nowSec = Math.floor(Date.now() / 1000);
+    const labelText = tr('+ Сохранить в Dropkeep', '+ Save to Dropkeep');
     const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <!-- This is an automatically generated file. -->
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
 <TITLE>Dropkeep Bookmarklet</TITLE>
 <H1>Dropkeep</H1>
 <DL><p>
-    <DT><A HREF="${escapeHtmlAttr(bookmarkletCode)}" ADD_DATE="${nowSec}">+ Сохранить в Dropkeep</A>
+    <DT><A HREF="${escapeHtmlAttr(bookmarkletCode)}" ADD_DATE="${nowSec}">${escapeHtmlAttr(labelText)}</A>
 </DL><p>
 `;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -369,7 +464,7 @@ export function SettingsModal({
       })
       .catch((err) => {
         if (!active) return;
-        setTokenError(err instanceof Error ? err.message : 'Не удалось загрузить настройки доступа');
+        setTokenError(err instanceof Error ? err.message : tr('Не удалось загрузить настройки доступа', 'Failed to load access settings'));
       })
       .finally(() => {
         if (active) setTokensLoading(false);
@@ -393,9 +488,14 @@ export function SettingsModal({
     setAiTestError('');
     try {
       const res = await api.testAiConnection();
-      setAiTestMsg(`Подключение успешно: ${res.model} (${res.latencyMs} мс)`);
+      setAiTestMsg(
+        tr(
+          `Подключение успешно: ${res.model} (${res.latencyMs} мс)`,
+          `Connected: ${res.model} (${res.latencyMs} ms)`
+        )
+      );
     } catch (err) {
-      setAiTestError(err instanceof Error ? err.message : 'Ошибка проверки подключения');
+      setAiTestError(err instanceof Error ? err.message : tr('Ошибка проверки подключения', 'Connection test failed'));
     } finally {
       setAiTesting(false);
     }
@@ -414,11 +514,11 @@ export function SettingsModal({
       setTgTokenInput('');
       setTgMessage(
         updated.botUsername
-          ? `Бот @${updated.botUsername} подключён и запущен.`
-          : 'Токен сохранён, бот запущен.'
+          ? tr(`Бот @${updated.botUsername} подключён и запущен.`, `Bot @${updated.botUsername} connected and running.`)
+          : tr('Токен сохранён, бот запущен.', 'Token saved, bot started.')
       );
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Не удалось подключить бота');
+      setTgError(err instanceof Error ? err.message : tr('Не удалось подключить бота', 'Failed to connect bot'));
     } finally {
       setTgSaving(false);
     }
@@ -433,7 +533,7 @@ export function SettingsModal({
       const updated = await api.saveTelegramConfig({ enabled: !tgStatus.enabled });
       setTgStatus(updated);
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Не удалось изменить состояние бота');
+      setTgError(err instanceof Error ? err.message : tr('Не удалось изменить состояние бота', 'Failed to toggle bot status'));
     } finally {
       setTgSaving(false);
     }
@@ -446,9 +546,9 @@ export function SettingsModal({
     try {
       const updated = await api.saveTelegramConfig({ clearToken: true });
       setTgStatus(updated);
-      setTgMessage('Токен Telegram-бота удалён.');
+      setTgMessage(tr('Токен Telegram-бота удалён.', 'Telegram bot token removed.'));
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Не удалось удалить токен');
+      setTgError(err instanceof Error ? err.message : tr('Не удалось удалить токен', 'Failed to remove token'));
     } finally {
       setTgSaving(false);
     }
@@ -462,9 +562,14 @@ export function SettingsModal({
       const res = await api.testTelegramBot();
       const fresh = await api.getTelegramStatus();
       setTgStatus(fresh);
-      setTgMessage(`Подключение успешно: @${res.username || res.name}`);
+      setTgMessage(
+        tr(
+          `Подключение успешно: @${res.username || res.name}`,
+          `Connection succeeded: @${res.username || res.name}`
+        )
+      );
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Ошибка проверки Telegram-бота');
+      setTgError(err instanceof Error ? err.message : tr('Ошибка проверки Telegram-бота', 'Telegram bot check failed'));
     } finally {
       setTgTesting(false);
     }
@@ -480,7 +585,7 @@ export function SettingsModal({
         prev ? { ...prev, pairingCode: res.code, pairingExpiresAt: res.expiresAt } : prev
       );
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Не удалось создать код привязки');
+      setTgError(err instanceof Error ? err.message : tr('Не удалось создать код привязки', 'Failed to generate pairing code'));
     } finally {
       setTgPairingLoading(false);
     }
@@ -490,7 +595,7 @@ export function SettingsModal({
     e.preventDefault();
     const clean = tgUserIdInput.trim();
     if (!/^-?\d{4,20}$/.test(clean) || !tgStatus) {
-      setTgError('Введите числовой Telegram ID (например 123456789)');
+      setTgError(tr('Введите числовой Telegram ID (например 123456789)', 'Enter a numeric Telegram ID (e.g. 123456789)'));
       return;
     }
     setTgSaving(true);
@@ -502,7 +607,7 @@ export function SettingsModal({
       setTgStatus(updated);
       setTgUserIdInput('');
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Не удалось добавить Telegram ID');
+      setTgError(err instanceof Error ? err.message : tr('Не удалось добавить Telegram ID', 'Failed to add Telegram ID'));
     } finally {
       setTgSaving(false);
     }
@@ -518,7 +623,7 @@ export function SettingsModal({
       const updated = await api.saveTelegramConfig({ allowedUsers: next });
       setTgStatus(updated);
     } catch (err) {
-      setTgError(err instanceof Error ? err.message : 'Не удалось удалить Telegram ID');
+      setTgError(err instanceof Error ? err.message : tr('Не удалось удалить Telegram ID', 'Failed to remove Telegram ID'));
     } finally {
       setTgSaving(false);
     }
@@ -533,10 +638,12 @@ export function SettingsModal({
       if (lower.endsWith('.zip')) {
         const res = await api.importNotesArchive(file);
         const extras: string[] = [];
-        if (res.attachmentsSaved > 0) extras.push(`изображений: ${res.attachmentsSaved}`);
-        if (res.skippedTrashed > 0) extras.push(`пропущено из корзины: ${res.skippedTrashed}`);
+        if (res.attachmentsSaved > 0) extras.push(tr(`изображений: ${res.attachmentsSaved}`, `images: ${res.attachmentsSaved}`));
+        if (res.skippedTrashed > 0) extras.push(tr(`пропущено из корзины: ${res.skippedTrashed}`, `skipped trashed: ${res.skippedTrashed}`));
         const suffix = extras.length ? ` (${extras.join(', ')})` : '';
-        setImportStatus(`Успешно импортировано заметок: ${res.imported}${suffix}`);
+        setImportStatus(
+          tr(`Успешно импортировано заметок: ${res.imported}${suffix}`, `Imported notes: ${res.imported}${suffix}`)
+        );
         onDataChanged();
         return;
       }
@@ -552,10 +659,12 @@ export function SettingsModal({
               ? 'txt'
               : 'html';
       const result = await api.importBookmarks(format, content, file.name);
-      setImportStatus(`Успешно импортировано записей: ${result.imported}`);
+      setImportStatus(
+        tr(`Успешно импортировано записей: ${result.imported}`, `Imported items: ${result.imported}`)
+      );
       onDataChanged();
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Не удалось импортировать файл');
+      setImportError(err instanceof Error ? err.message : tr('Не удалось импортировать файл', 'Failed to import file'));
     } finally {
       setImporting(false);
     }
@@ -592,13 +701,18 @@ export function SettingsModal({
       }
 
       const extras: string[] = [];
-      if (totalAttachments > 0) extras.push(`изображений: ${totalAttachments}`);
-      if (totalSkippedTrashed > 0) extras.push(`пропущено из корзины: ${totalSkippedTrashed}`);
+      if (totalAttachments > 0) extras.push(tr(`изображений: ${totalAttachments}`, `images: ${totalAttachments}`));
+      if (totalSkippedTrashed > 0) extras.push(tr(`пропущено из корзины: ${totalSkippedTrashed}`, `skipped trashed: ${totalSkippedTrashed}`));
       const suffix = extras.length ? ` (${extras.join(', ')})` : '';
-      setImportStatus(`Успешно импортировано заметок и списков: ${totalImported}${suffix}`);
+      setImportStatus(
+        tr(
+          `Успешно импортировано заметок и списков: ${totalImported}${suffix}`,
+          `Imported notes and task lists: ${totalImported}${suffix}`
+        )
+      );
       onDataChanged();
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Не удалось импортировать заметки');
+      setImportError(err instanceof Error ? err.message : tr('Не удалось импортировать заметки', 'Failed to import notes'));
     } finally {
       setImporting(false);
     }
@@ -613,11 +727,18 @@ export function SettingsModal({
       setDeleteAllConfirming(false);
       setDeleteCollectionsToo(false);
       const colSuffix =
-        res.removedCollections > 0 ? ` и коллекций: ${res.removedCollections}` : '';
-      setDeleteAllStatus(`Удалено закладок: ${res.removedBookmarks}${colSuffix}.`);
+        res.removedCollections > 0
+          ? tr(` и коллекций: ${res.removedCollections}`, ` and collections: ${res.removedCollections}`)
+          : '';
+      setDeleteAllStatus(
+        tr(
+          `Удалено закладок: ${res.removedBookmarks}${colSuffix}.`,
+          `Deleted bookmarks: ${res.removedBookmarks}${colSuffix}.`
+        )
+      );
       onDataChanged();
     } catch (err) {
-      setDeleteAllError(err instanceof Error ? err.message : 'Не удалось удалить закладки');
+      setDeleteAllError(err instanceof Error ? err.message : tr('Не удалось удалить закладки', 'Failed to delete bookmarks'));
     } finally {
       setDeletingAll(false);
     }
@@ -633,9 +754,14 @@ export function SettingsModal({
       if (res.token) setAuthToken(res.token);
       onAuthChanged({ authEnabled: true, authenticated: true, source: 'db' });
       setNewPassword('');
-      setSecMessage('Мастер-пароль установлен. Хэш сохранён в SQLite с использованием scrypt.');
+      setSecMessage(
+        tr(
+          'Мастер-пароль установлен. Хэш сохранён в SQLite с использованием scrypt.',
+          'Master password set. Hash saved in SQLite using scrypt.'
+        )
+      );
     } catch (err) {
-      setSecError(err instanceof Error ? err.message : 'Ошибка установки пароля');
+      setSecError(err instanceof Error ? err.message : tr('Ошибка установки пароля', 'Failed to set password'));
     } finally {
       setSecLoading(false);
     }
@@ -649,9 +775,9 @@ export function SettingsModal({
       await api.updatePassword({ action: 'disable' });
       setAuthToken('');
       onAuthChanged({ authEnabled: false, authenticated: true, source: 'none' });
-      setSecMessage('Защита паролем отключена.');
+      setSecMessage(tr('Защита паролем отключена.', 'Password protection disabled.'));
     } catch (err) {
-      setSecError(err instanceof Error ? err.message : 'Ошибка отключения пароля');
+      setSecError(err instanceof Error ? err.message : tr('Ошибка отключения пароля', 'Failed to disable password'));
     } finally {
       setSecLoading(false);
     }
@@ -667,7 +793,7 @@ export function SettingsModal({
       onAuthChanged({ ...authStatus, authenticated: false });
       onClose();
     } catch (err) {
-      setSecError(err instanceof Error ? err.message : 'Не удалось завершить сессию');
+      setSecError(err instanceof Error ? err.message : tr('Не удалось завершить сессию', 'Failed to sign out'));
     } finally {
       setSecLoading(false);
     }
@@ -686,7 +812,7 @@ export function SettingsModal({
       setCopiedRawToken(false);
       setNewTokenName('');
     } catch (err) {
-      setTokenError(err instanceof Error ? err.message : 'Не удалось создать API-токен');
+      setTokenError(err instanceof Error ? err.message : tr('Не удалось создать API-токен', 'Failed to create API token'));
     } finally {
       setCreatingToken(false);
     }
@@ -699,7 +825,7 @@ export function SettingsModal({
       await api.deleteApiToken(id);
       setApiTokens((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
-      setTokenError(err instanceof Error ? err.message : 'Не удалось отозвать токен');
+      setTokenError(err instanceof Error ? err.message : tr('Не удалось отозвать токен', 'Failed to revoke token'));
     } finally {
       setRevokingTokenId(null);
     }
@@ -720,21 +846,21 @@ export function SettingsModal({
       setCorsEnvOrigins(res.envOrigins);
       setCorsMessage(
         res.origins.length > 0
-          ? `Сохранено разрешённых источников: ${res.origins.length}`
-          : 'Дополнительный список веб-источников очищен.'
+          ? tr(`Сохранено разрешённых источников: ${res.origins.length}`, `Saved allowed origins: ${res.origins.length}`)
+          : tr('Дополнительный список веб-источников очищен.', 'Custom allowed origins list cleared.')
       );
     } catch (err) {
-      setCorsError(err instanceof Error ? err.message : 'Не удалось сохранить список источников');
+      setCorsError(err instanceof Error ? err.message : tr('Не удалось сохранить список источников', 'Failed to save allowed origins'));
     } finally {
       setCorsSaving(false);
     }
   };
 
   const formatTokenDate = (iso: string | null) => {
-    if (!iso) return 'не использовался';
+    if (!iso) return tr('не использовался', 'never used');
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleString('ru-RU', {
+    return d.toLocaleString(isEn ? 'en-US' : 'ru-RU', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -743,11 +869,14 @@ export function SettingsModal({
     });
   };
 
+  const dockerComposeSnippet = isEn ? DOCKER_COMPOSE_SNIPPET_EN : DOCKER_COMPOSE_SNIPPET_RU;
+  const aiEnvSnippet = isEn ? AI_ENV_SNIPPET_EN : AI_ENV_SNIPPET_RU;
+
   const tabs = [
-    { id: 'app' as const, label: 'Приложение', icon: SlidersHorizontal },
-    { id: 'data' as const, label: 'Данные', icon: Database },
-    { id: 'tools' as const, label: 'Инструменты', icon: Wrench },
-    { id: 'security' as const, label: 'Доступ', icon: Lock },
+    { id: 'app' as const, label: tr('Приложение', 'App'), icon: SlidersHorizontal },
+    { id: 'data' as const, label: tr('Данные', 'Data'), icon: Database },
+    { id: 'tools' as const, label: tr('Инструменты', 'Integrations'), icon: Wrench },
+    { id: 'security' as const, label: tr('Доступ', 'Security'), icon: Lock },
   ];
 
   const totalBookmarksCount = stats.all + stats.trash;
@@ -764,12 +893,12 @@ export function SettingsModal({
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-[#E6E8EC] dark:border-[#30333A] flex items-center justify-between shrink-0">
           <h2 className="text-[15px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-            Настройки Dropkeep
+            {tr('Настройки Dropkeep', 'Dropkeep Settings')}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть настройки"
+            aria-label={tr('Закрыть настройки', 'Close settings')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#8B929E] hover:bg-[#F4F5F7] dark:hover:bg-[#30333A]"
           >
             <X className="w-4 h-4" />
@@ -805,21 +934,53 @@ export function SettingsModal({
             <div className="space-y-5">
               {/* Group 1: Visual Appearance */}
               <div className="space-y-4">
+                {/* Interface Language Switcher */}
+                <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-center">
+                  <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right">
+                    {tr('Язык', 'Language')}
+                  </div>
+                  <div className="inline-flex items-center p-1 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] bg-[#F8F9FB] dark:bg-[#272A30] w-fit">
+                    <button
+                      type="button"
+                      onClick={() => setLang('ru')}
+                      className={`h-7 px-3 rounded-md text-[12.5px] font-medium transition-colors ${
+                        lang === 'ru'
+                          ? 'bg-white dark:bg-[#1E2025] text-[#0B72E7] dark:text-[#58A6FF] shadow-xs ring-1 ring-[#D4DCE6] dark:ring-[#3E424C]'
+                          : 'text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white'
+                      }`}
+                    >
+                      Русский
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLang('en')}
+                      className={`h-7 px-3 rounded-md text-[12.5px] font-medium transition-colors ${
+                        lang === 'en'
+                          ? 'bg-white dark:bg-[#1E2025] text-[#0B72E7] dark:text-[#58A6FF] shadow-xs ring-1 ring-[#D4DCE6] dark:ring-[#3E424C]'
+                          : 'text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white'
+                      }`}
+                    >
+                      English
+                    </button>
+                  </div>
+                </div>
+
                 {/* Theme Swatches (Raindrop-style mini windows) */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-start">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right sm:pt-2">
-                    Тема
+                    {tr('Тема', 'Theme')}
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     {THEME_OPTIONS.map((opt) => {
                       const active = preferences.theme === opt.id;
+                      const label = isEn ? opt.labelEn : opt.label;
                       return (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => onUpdatePreferences({ theme: opt.id })}
                           className="group flex flex-col items-center gap-1.5 focus:outline-none"
-                          title={opt.label}
+                          title={label}
                         >
                           <div
                             className={`w-[68px] h-[48px] rounded-lg overflow-hidden flex border-2 transition-all ${
@@ -865,7 +1026,7 @@ export function SettingsModal({
                                 : 'text-[#5F6672] dark:text-[#A1A7B3]'
                             }`}
                           >
-                            {opt.label}
+                            {label}
                           </span>
                         </button>
                       );
@@ -876,17 +1037,19 @@ export function SettingsModal({
                 {/* Fallback Cover Style Selector */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-start">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right sm:pt-2">
-                    Фон без превью
+                    {tr('Фон без превью', 'Fallback cover')}
                   </div>
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                     {FALLBACK_COVER_OPTIONS.map((opt) => {
                       const active = preferences.fallbackCoverStyle === opt.id;
+                      const label = isEn ? opt.labelEn : opt.label;
+                      const description = isEn ? opt.descriptionEn : opt.description;
                       return (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => onUpdatePreferences({ fallbackCoverStyle: opt.id })}
-                          title={opt.description}
+                          title={description}
                           className="group flex flex-col items-center gap-1.5 focus:outline-none"
                         >
                           <div
@@ -941,7 +1104,7 @@ export function SettingsModal({
                                 : 'text-[#5F6672] dark:text-[#A1A7B3]'
                             }`}
                           >
-                            {opt.label}
+                            {label}
                           </span>
                         </button>
                       );
@@ -952,7 +1115,7 @@ export function SettingsModal({
                 {/* Font Size */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-center">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right">
-                    Размер шрифта
+                    {tr('Размер шрифта', 'Font size')}
                   </div>
                   <label className="inline-flex items-center gap-2 cursor-pointer select-none w-fit">
                     <input
@@ -961,7 +1124,7 @@ export function SettingsModal({
                       onChange={(e) => onUpdatePreferences({ largeFont: e.target.checked })}
                       className="w-4 h-4 rounded accent-[#0B72E7]"
                     />
-                    <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">Крупный</span>
+                    <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">{tr('Крупный', 'Large')}</span>
                   </label>
                 </div>
               </div>
@@ -976,7 +1139,7 @@ export function SettingsModal({
                     htmlFor="pref-default-view"
                     className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right"
                   >
-                    Вид по умолчанию
+                    {tr('Вид по умолчанию', 'Default view')}
                   </label>
                   <div className="space-y-1">
                     <select
@@ -989,12 +1152,15 @@ export function SettingsModal({
                     >
                       {VIEW_MODE_OPTIONS.map((opt) => (
                         <option key={opt.id} value={opt.id}>
-                          {opt.label}
+                          {isEn ? opt.labelEn : opt.label}
                         </option>
                       ))}
                     </select>
                     <p className="text-[11.5px] text-[#7A828F] dark:text-[#8E94A0]">
-                      Для фильтров и разделов, где вид не настроен отдельно.
+                      {tr(
+                        'Для фильтров и разделов, где вид не настроен отдельно.',
+                        'Used for filters and sections without a custom view override.'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1005,7 +1171,7 @@ export function SettingsModal({
                     htmlFor="pref-click-action"
                     className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right"
                   >
-                    Клик по закладке
+                    {tr('Клик по закладке', 'Bookmark click')}
                   </label>
                   <select
                     id="pref-click-action"
@@ -1017,7 +1183,7 @@ export function SettingsModal({
                   >
                     {CLICK_ACTION_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
-                        {opt.label}
+                        {isEn ? opt.labelEn : opt.label}
                       </option>
                     ))}
                   </select>
@@ -1026,19 +1192,20 @@ export function SettingsModal({
                 {/* Card Quick-Action Buttons */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-start">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right sm:pt-2">
-                    Кнопки
+                    {tr('Кнопки', 'Quick buttons')}
                   </div>
                   <div className="space-y-1.5">
                     <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] bg-[#F8F9FB] dark:bg-[#272A30]">
                       {CARD_BUTTON_OPTIONS.map((btn) => {
                         const Icon = btn.icon;
                         const active = preferences.cardButtons.includes(btn.id);
+                        const btnLabel = isEn ? btn.labelEn : btn.label;
                         return (
                           <button
                             key={btn.id}
                             type="button"
                             onClick={() => handleToggleCardButton(btn.id)}
-                            title={`${btn.label} (${active ? 'включено' : 'выключено'})`}
+                            title={`${btnLabel} (${active ? tr('включено', 'enabled') : tr('выключено', 'disabled')})`}
                             aria-pressed={active}
                             className={`w-8 h-7 rounded-md flex items-center justify-center transition-colors ${
                               active
@@ -1052,7 +1219,10 @@ export function SettingsModal({
                       })}
                     </div>
                     <p className="text-[11.5px] text-[#8B929E] dark:text-[#8E96A4]">
-                      Нажимайте на иконки, чтобы выбрать кнопки быстрого меню при наведении на карточку.
+                      {tr(
+                        'Нажимайте на иконки, чтобы выбрать кнопки быстрого меню при наведении на карточку.',
+                        'Toggle icons to customize hover quick-action buttons on bookmark cards.'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1060,7 +1230,7 @@ export function SettingsModal({
                 {/* Show Type Badge on Preview */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-center">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right">
-                    Метка на превью
+                    {tr('Метка на превью', 'Preview badge')}
                   </div>
                   <label className="inline-flex items-center gap-2 cursor-pointer select-none w-fit">
                     <input
@@ -1070,7 +1240,10 @@ export function SettingsModal({
                       className="w-4 h-4 rounded accent-[#0B72E7]"
                     />
                     <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">
-                      Показывать тип закладки (Статья, Видео, Ссылка…)
+                      {tr(
+                        'Показывать тип закладки (Статья, Видео, Ссылка…)',
+                        'Show bookmark type badge (Article, Video, Link…)'
+                      )}
                     </span>
                   </label>
                 </div>
@@ -1083,7 +1256,7 @@ export function SettingsModal({
                 {/* Tag Sort */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-start">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right sm:pt-0.5">
-                    Сортировать теги
+                    {tr('Сортировать теги', 'Sort tags')}
                   </div>
                   <div className="space-y-2">
                     <label className="flex items-center gap-2 cursor-pointer select-none w-fit">
@@ -1095,7 +1268,7 @@ export function SettingsModal({
                         className="w-4 h-4 accent-[#0B72E7]"
                       />
                       <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">
-                        По имени
+                        {tr('По имени', 'By name')}
                       </span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer select-none w-fit">
@@ -1107,7 +1280,7 @@ export function SettingsModal({
                         className="w-4 h-4 accent-[#0B72E7]"
                       />
                       <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">
-                        По количеству закладок
+                        {tr('По количеству закладок', 'By bookmark count')}
                       </span>
                     </label>
                   </div>
@@ -1116,7 +1289,7 @@ export function SettingsModal({
                 {/* Nested Collections */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-center">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right">
-                    Вложенные коллекции
+                    {tr('Вложенные коллекции', 'Nested collections')}
                   </div>
                   <label className="inline-flex items-center gap-2 cursor-pointer select-none w-fit">
                     <input
@@ -1126,7 +1299,7 @@ export function SettingsModal({
                       className="w-4 h-4 rounded accent-[#0B72E7]"
                     />
                     <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">
-                      Показывать закладки из подпапок
+                      {tr('Показывать закладки из подпапок', 'Include bookmarks from subcollections')}
                     </span>
                   </label>
                 </div>
@@ -1134,7 +1307,7 @@ export function SettingsModal({
                 {/* Confirm Permanent Delete */}
                 <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 items-center">
                   <div className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] sm:text-right">
-                    Удаление навсегда
+                    {tr('Удаление навсегда', 'Permanent delete')}
                   </div>
                   <label className="inline-flex items-center gap-2 cursor-pointer select-none w-fit">
                     <input
@@ -1146,7 +1319,7 @@ export function SettingsModal({
                       className="w-4 h-4 rounded accent-[#0B72E7]"
                     />
                     <span className="text-[13.5px] text-[#181A1F] dark:text-[#F1F3F5]">
-                      Запрашивать подтверждение
+                      {tr('Запрашивать подтверждение', 'Ask for confirmation')}
                     </span>
                   </label>
                 </div>
@@ -1160,26 +1333,26 @@ export function SettingsModal({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
                   <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Закладок в базе
+                    {tr('Закладок в базе', 'Bookmarks stored')}
                   </div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {stats.all}
                     {stats.trash > 0 && (
                       <span className="text-[12px] font-normal text-[#8B929E] ml-1">
-                        (+{stats.trash} в корзине)
+                        (+{stats.trash} {tr('в корзине', 'in trash')})
                       </span>
                     )}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
-                  <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">База SQLite</div>
+                  <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">{tr('База SQLite', 'SQLite DB')}</div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {formatBytes(stats.dbSizeBytes)}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
                   <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Офлайн-копии ({stats.offline})
+                    {tr('Офлайн-копии', 'Offline copies')} ({stats.offline})
                   </div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {formatBytes(stats.snapshotsSizeBytes)}
@@ -1187,7 +1360,7 @@ export function SettingsModal({
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E]">
                   <div className="text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Офлайн-видео ({stats.offlineVideos ?? 0})
+                    {tr('Офлайн-видео', 'Offline videos')} ({stats.offlineVideos ?? 0})
                   </div>
                   <div className="text-[17px] font-semibold tabular-nums text-[#181A1F] dark:text-[#F1F3F5] mt-0.5">
                     {formatBytes(stats.videosSizeBytes || 0)}
@@ -1199,10 +1372,13 @@ export function SettingsModal({
               <div className="space-y-2.5">
                 <div>
                   <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    Импорт закладок и заметок
+                    {tr('Импорт закладок и заметок', 'Import Bookmarks & Notes')}
                   </h3>
                   <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Закладки из Raindrop.io, Chrome, Firefox, Safari и заметки из Google Keep, Obsidian, Markdown.
+                    {tr(
+                      'Закладки из Raindrop.io, Chrome, Firefox, Safari и заметки из Google Keep, Obsidian, Markdown.',
+                      'Bookmarks from Raindrop.io, Chrome, Firefox, Safari and notes from Google Keep, Obsidian, or Markdown.'
+                    )}
                   </p>
                 </div>
 
@@ -1220,10 +1396,10 @@ export function SettingsModal({
                     />
                     <Upload className="w-5 h-5 mx-auto text-[#0B72E7] mb-1.5" />
                     <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                      {importing ? 'Импорт...' : 'Закладки (.html, .csv, .json)'}
+                      {importing ? tr('Импорт...', 'Importing...') : tr('Закладки (.html, .csv, .json)', 'Bookmarks (.html, .csv, .json)')}
                     </div>
                     <div className="text-[11.5px] text-[#8B929E] mt-0.5">
-                      Сохраняется дерево папок, теги и даты
+                      {tr('Сохраняется дерево папок, теги и даты', 'Preserves folder tree, tags, and dates')}
                     </div>
                   </label>
 
@@ -1242,10 +1418,13 @@ export function SettingsModal({
                     />
                     <Upload className="w-5 h-5 mx-auto text-[#0B72E7] mb-1.5" />
                     <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                      {importing ? 'Импорт...' : 'Google Keep (.zip / .json) и .md'}
+                      {importing ? tr('Импорт...', 'Importing...') : tr('Google Keep (.zip / .json) и .md', 'Google Keep (.zip / .json) & .md')}
                     </div>
                     <div className="text-[11.5px] text-[#8B929E] mt-0.5">
-                      Архив Takeout: тексты, чек-листы, цвета, метки и фото
+                      {tr(
+                        'Архив Takeout: тексты, чек-листы, цвета, метки и фото',
+                        'Takeout archive: text, checklists, colors, labels & images'
+                      )}
                     </div>
                   </label>
                 </div>
@@ -1266,10 +1445,10 @@ export function SettingsModal({
               <div className="space-y-2.5">
                 <div>
                   <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    Экспорт и резервная копия
+                    {tr('Экспорт и резервная копия', 'Export & Backup')}
                   </h3>
                   <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Выгрузите библиотеку в открытом формате в любой момент.
+                    {tr('Выгрузите библиотеку в открытом формате в любой момент.', 'Export your entire library in open formats anytime.')}
                   </p>
                 </div>
 
@@ -1284,7 +1463,7 @@ export function SettingsModal({
                       <Download className="w-3.5 h-3.5 text-[#0B72E7]" />
                     </div>
                     <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4] mt-0.5">
-                      Для браузеров и Raindrop
+                      {tr('Для браузеров и Raindrop', 'For browsers & Raindrop')}
                     </div>
                   </button>
 
@@ -1294,11 +1473,11 @@ export function SettingsModal({
                     className="p-3 rounded-lg border border-[#E2E5EB] dark:border-[#34373E] hover:border-[#0B72E7] text-left transition-colors bg-white dark:bg-[#272A30]"
                   >
                     <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center justify-between">
-                      <span>Бэкап JSON</span>
+                      <span>{tr('Бэкап JSON', 'JSON Backup')}</span>
                       <Download className="w-3.5 h-3.5 text-[#0B72E7]" />
                     </div>
                     <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4] mt-0.5">
-                      Заметки, цитаты и метаданные
+                      {tr('Заметки, цитаты и метаданные', 'Notes, highlights & metadata')}
                     </div>
                   </button>
 
@@ -1308,11 +1487,11 @@ export function SettingsModal({
                     className="p-3 rounded-lg border border-[#E2E5EB] dark:border-[#34373E] hover:border-[#0B72E7] text-left transition-colors bg-white dark:bg-[#272A30]"
                   >
                     <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center justify-between">
-                      <span>Таблица CSV</span>
+                      <span>{tr('Таблица CSV', 'CSV Table')}</span>
                       <Download className="w-3.5 h-3.5 text-[#0B72E7]" />
                     </div>
                     <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4] mt-0.5">
-                      Совместим с Excel и Raindrop
+                      {tr('Совместим с Excel и Raindrop', 'Compatible with Excel & Raindrop')}
                     </div>
                   </button>
                 </div>
@@ -1324,10 +1503,13 @@ export function SettingsModal({
                   <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                   <div className="space-y-1 min-w-0">
                     <h3 className="text-[13.5px] font-semibold text-red-700 dark:text-red-300">
-                      Удалить все закладки
+                      {tr('Удалить все закладки', 'Delete All Bookmarks')}
                     </h3>
                     <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
-                      Удобно, чтобы очистить стартовые примеры или начать с чистого листа. Удаляются все закладки, корзина, заметки, офлайн PDF и локальные обложки — стартовые закладки повторно не создадутся.
+                      {tr(
+                        'Удобно, чтобы очистить стартовые примеры или начать с чистого листа. Удаляются все закладки, корзина, заметки, офлайн PDF и локальные обложки — стартовые закладки повторно не создадутся.',
+                        'Useful to clear starter samples or start from scratch. Permanently deletes all bookmarks, trash, notes, offline copies, and local covers — sample items will not be recreated.'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1341,7 +1523,7 @@ export function SettingsModal({
                     className="w-4 h-4 rounded accent-red-600"
                   />
                   <span className="text-[12.5px] text-[#2C313A] dark:text-[#D3D7DF]">
-                    Также удалить все коллекции (папки)
+                    {tr('Также удалить все коллекции (папки)', 'Also delete all collections (folders)')}
                   </span>
                 </label>
 
@@ -1359,7 +1541,7 @@ export function SettingsModal({
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>
-                        Удалить все закладки
+                        {tr('Удалить все закладки', 'Delete all bookmarks')}
                         {totalBookmarksCount > 0 ? ` (${totalBookmarksCount})` : ''}
                       </span>
                     </button>
@@ -1367,8 +1549,10 @@ export function SettingsModal({
                 ) : (
                   <div className="p-3 rounded-lg bg-white dark:bg-[#1E2025] border border-red-300 dark:border-red-800/80 space-y-2.5">
                     <div className="text-[12.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                      Точно удалить все закладки ({totalBookmarksCount})
-                      {deleteCollectionsToo ? ' и все коллекции' : ''}? Это действие нельзя отменить.
+                      {tr(
+                        `Точно удалить все закладки (${totalBookmarksCount})${deleteCollectionsToo ? ' и все коллекции' : ''}? Это действие нельзя отменить.`,
+                        `Permanently delete all bookmarks (${totalBookmarksCount})${deleteCollectionsToo ? ' and all collections' : ''}? This action cannot be undone.`
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -1378,7 +1562,7 @@ export function SettingsModal({
                         className="h-8 px-3.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5"
                       >
                         {deletingAll && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>{deletingAll ? 'Удаление...' : 'Да, удалить всё'}</span>
+                        <span>{deletingAll ? tr('Удаление...', 'Deleting...') : tr('Да, удалить всё', 'Yes, delete everything')}</span>
                       </button>
                       <button
                         type="button"
@@ -1386,7 +1570,7 @@ export function SettingsModal({
                         onClick={() => setDeleteAllConfirming(false)}
                         className="h-8 px-3 rounded-lg text-[12.5px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2E3138]"
                       >
-                        Отмена
+                        {tr('Отмена', 'Cancel')}
                       </button>
                     </div>
                   </div>
@@ -1413,17 +1597,24 @@ export function SettingsModal({
                 <div className="flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[#0B72E7]" />
                   <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    Мобильное приложение (PWA)
+                    {tr('Мобильное приложение (PWA)', 'Mobile App (PWA)')}
                   </h3>
                 </div>
 
                 <PWAInstallButton variant="panel" />
 
                 <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
-                  После установки на Android через Chrome Dropkeep появляется в системном меню{' '}
-                  <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">«Поделиться»</strong>{' '}
-                  — можно отправлять ссылки из Telegram, YouTube и браузера прямо в коллекцию. Для установки PWA
-                  сервер должен открываться по HTTPS (или локально).
+                  {tr(
+                    'После установки на Android через Chrome Dropkeep появляется в системном меню ',
+                    'Once installed on Android via Chrome, Dropkeep appears in the system '
+                  )}
+                  <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                    {tr('«Поделиться»', '"Share"')}
+                  </strong>
+                  {tr(
+                    ' — можно отправлять ссылки из Telegram, YouTube и браузера прямо в коллекцию. Для установки PWA сервер должен открываться по HTTPS (или локально).',
+                    ' menu so you can send links from Telegram, YouTube, or your browser straight to a collection. PWA install requires HTTPS (or localhost).'
+                  )}
                 </p>
               </section>
 
@@ -1434,21 +1625,21 @@ export function SettingsModal({
                 <div className="flex items-center gap-2">
                   <Puzzle className="w-4 h-4 text-[#0B72E7]" />
                   <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    Расширение для браузера
+                    {tr('Расширение для браузера', 'Browser Extension')}
                   </h3>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                      Chrome, Edge, Brave, Яндекс, Vivaldi и Firefox
+                      {tr('Chrome, Edge, Brave, Яндекс, Vivaldi и Firefox', 'Chrome, Edge, Brave, Yandex, Vivaldi & Firefox')}
                     </div>
                     <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3]">
-                      Сохранение по клику, горячая клавиша{' '}
+                      {tr('Сохранение по клику, горячая клавиша', 'One-click save, shortcut')}{' '}
                       <kbd className="px-1 py-0.5 rounded bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] text-[11px] font-mono">
                         Alt+Shift+D
                       </kbd>
-                      , контекстное меню и ИИ-подбор.
+                      {tr(', контекстное меню и ИИ-подбор.', ', context menu & AI suggestions.')}
                     </div>
                   </div>
 
@@ -1462,7 +1653,7 @@ export function SettingsModal({
                         await api.downloadBrowserExtension();
                       } catch (err) {
                         setExtDownloadError(
-                          err instanceof Error ? err.message : 'Не удалось скачать расширение'
+                          err instanceof Error ? err.message : tr('Не удалось скачать расширение', 'Failed to download extension')
                         );
                       } finally {
                         setDownloadingExt(false);
@@ -1475,7 +1666,7 @@ export function SettingsModal({
                     ) : (
                       <Download className="w-3.5 h-3.5" />
                     )}
-                    <span>Скачать архив (.zip)</span>
+                    <span>{tr('Скачать архив (.zip)', 'Download (.zip)')}</span>
                   </button>
                 </div>
 
@@ -1486,21 +1677,30 @@ export function SettingsModal({
                 )}
 
                 <ol className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] space-y-1 pl-4 list-decimal leading-relaxed">
-                  <li>Распакуйте скачанный архив <code className="font-mono">dropkeep-extension.zip</code>.</li>
                   <li>
-                    Откройте <code className="font-mono">chrome://extensions</code>, включите{' '}
-                    <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">Режим разработчика</strong>{' '}
-                    и нажмите{' '}
-                    <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">Загрузить распакованное</strong>.
+                    {tr('Распакуйте скачанный архив', 'Unzip the downloaded archive')}{' '}
+                    <code className="font-mono">dropkeep-extension.zip</code>.
                   </li>
                   <li>
-                    Укажите адрес сервера и API-токен — создать его можно во вкладке{' '}
+                    {tr('Откройте', 'Open')} <code className="font-mono">chrome://extensions</code>,{' '}
+                    {tr('включите', 'enable')}{' '}
+                    <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                      {tr('Режим разработчика', 'Developer mode')}
+                    </strong>{' '}
+                    {tr('и нажмите', 'and click')}{' '}
+                    <strong className="font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                      {tr('Загрузить распакованное', 'Load unpacked')}
+                    </strong>
+                    .
+                  </li>
+                  <li>
+                    {tr('Укажите адрес сервера и API-токен — создать его можно во вкладке', 'Enter your server URL and an API token created in')}{' '}
                     <button
                       type="button"
                       onClick={() => setTab('security')}
                       className="text-[#0B72E7] dark:text-[#58A6FF] font-medium hover:underline"
                     >
-                      Доступ → API-токены
+                      {tr('Доступ → API-токены', 'Security → API Tokens')}
                     </button>
                     .
                   </li>
@@ -1514,17 +1714,17 @@ export function SettingsModal({
                 <div className="flex items-center gap-2">
                   <BookmarkPlus className="w-4 h-4 text-[#0B72E7]" />
                   <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                    Букмарклет для браузера
+                    {tr('Букмарклет для браузера', 'Browser Bookmarklet')}
                   </h3>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                      Перетащите кнопку на панель закладок
+                      {tr('Перетащите кнопку на панель закладок', 'Drag button to your bookmarks bar')}
                     </div>
                     <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3]">
-                      Показать панель:{' '}
+                      {tr('Показать панель:', 'Show bar:')}{' '}
                       <kbd className="px-1 py-0.5 rounded bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] text-[11px] font-mono">
                         Ctrl+Shift+B
                       </kbd>{' '}
@@ -1543,17 +1743,20 @@ export function SettingsModal({
                       setBookmarkletClickHint(true);
                       window.setTimeout(() => setBookmarkletClickHint(false), 3500);
                     }}
-                    title="Перетащите эту кнопку на панель закладок браузера"
+                    title={tr('Перетащите эту кнопку на панель закладок браузера', 'Drag this button to your browser bookmarks bar')}
                     className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 shadow-xs cursor-grab active:cursor-grabbing whitespace-nowrap shrink-0 select-none"
                   >
                     <GripVertical className="w-3.5 h-3.5 opacity-75" />
-                    <span>+ Сохранить в Dropkeep</span>
+                    <span>{tr('+ Сохранить в Dropkeep', '+ Save to Dropkeep')}</span>
                   </a>
                 </div>
 
                 {bookmarkletClickHint && (
                   <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-[12px] text-blue-700 dark:text-blue-300">
-                    Зажмите кнопку мышкой и перетащите на панель закладок, либо скопируйте JS-код ниже.
+                    {tr(
+                      'Зажмите кнопку мышкой и перетащите на панель закладок, либо скопируйте JS-код ниже.',
+                      'Click and drag the button onto your bookmarks bar, or copy the JS snippet below.'
+                    )}
                   </div>
                 )}
 
@@ -1563,7 +1766,7 @@ export function SettingsModal({
                     value={bookmarkletBaseUrl}
                     onChange={(e) => setBookmarkletBaseUrl(e.target.value)}
                     placeholder="https://bookmarks.example.com"
-                    aria-label="Адрес вашего Dropkeep"
+                    aria-label={tr('Адрес вашего Dropkeep', 'Your Dropkeep URL')}
                     className="flex-1 h-9 px-3 rounded-lg text-[12.5px] font-mono bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
                   />
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1582,7 +1785,7 @@ export function SettingsModal({
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      <span>{copiedBookmarklet ? 'Скопировано' : 'JS-код'}</span>
+                      <span>{copiedBookmarklet ? tr('Скопировано', 'Copied') : tr('JS-код', 'JS code')}</span>
                     </button>
                     <button
                       type="button"
@@ -1597,7 +1800,7 @@ export function SettingsModal({
                 </div>
                 {!normalizedBookmarkletBase && (
                   <div className="text-[11.5px] text-red-600 dark:text-red-400">
-                    Введите корректный адрес, начинающийся с http:// или https://
+                    {tr('Введите корректный адрес, начинающийся с http:// или https://', 'Enter a valid URL starting with http:// or https://')}
                   </div>
                 )}
               </section>
@@ -1610,17 +1813,19 @@ export function SettingsModal({
                   <div>
                     <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-2">
                       <Send className="w-4 h-4 text-[#0B72E7] shrink-0" />
-                      <span>Telegram-бот</span>
+                      <span>{tr('Telegram-бот', 'Telegram Bot')}</span>
                       {tgStatus?.running && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          Активен
+                          {tr('Активен', 'Active')}
                         </span>
                       )}
                     </h3>
                     <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] mt-1 leading-relaxed">
-                      Сохраняйте ссылки и заметки прямо из Telegram и просматривайте свои закладки,
-                      коллекции и теги без открытия браузера.
+                      {tr(
+                        'Сохраняйте ссылки и заметки прямо из Telegram и просматривайте свои закладки, коллекции и теги без открытия браузера.',
+                        'Save links and notes directly from Telegram and browse your bookmarks, collections, and tags without opening a browser.'
+                      )}
                     </p>
                   </div>
 
@@ -1633,7 +1838,7 @@ export function SettingsModal({
                         className="h-8 px-2.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50"
                       >
                         {tgTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>Проверить</span>
+                        <span>{tr('Проверить', 'Test')}</span>
                       </button>
                       {tgStatus.source === 'db' && (
                         <button
@@ -1642,7 +1847,7 @@ export function SettingsModal({
                           disabled={tgSaving}
                           className="h-8 px-2.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:text-[#181A1F] dark:hover:text-white disabled:opacity-50"
                         >
-                          {tgStatus.enabled ? 'Пауза' : 'Включить'}
+                          {tgStatus.enabled ? tr('Пауза', 'Pause') : tr('Включить', 'Enable')}
                         </button>
                       )}
                     </div>
@@ -1665,22 +1870,22 @@ export function SettingsModal({
                                 @{tgStatus.botUsername}
                               </a>
                             ) : (
-                              'Бот настроен'
+                              tr('Бот настроен', 'Bot configured')
                             )}
                           </span>
                           <code className="px-1.5 py-0.5 rounded bg-white dark:bg-[#1E2025] border border-[#E2E5EB] dark:border-[#3A3D46] text-[11px] font-mono text-[#5F6672] dark:text-[#A1A7B3]">
                             {tgStatus.maskedToken}
                           </code>
                           {tgStatus.source === 'env' && (
-                            <span className="text-[11px] text-[#7A828F]">(из .env)</span>
+                            <span className="text-[11px] text-[#7A828F]">{tr('(из .env)', '(from .env)')}</span>
                           )}
                         </div>
                         <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4]">
                           {tgStatus.running
-                            ? 'Long polling работает · внешние порты не требуются'
+                            ? tr('Long polling работает · внешние порты не требуются', 'Long polling running · no public ports required')
                             : tgStatus.enabled
-                              ? 'Остановлен'
-                              : 'На паузе'}
+                              ? tr('Остановлен', 'Stopped')
+                              : tr('На паузе', 'Paused')}
                         </div>
                       </div>
 
@@ -1691,7 +1896,7 @@ export function SettingsModal({
                           disabled={tgSaving}
                           className="text-[12px] font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
                         >
-                          Отключить
+                          {tr('Отключить', 'Disconnect')}
                         </button>
                       )}
                     </div>
@@ -1700,7 +1905,7 @@ export function SettingsModal({
                     <div className="pt-2.5 border-t border-[#E6E8EC] dark:border-[#34373E] space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                          Доступ по Telegram ID
+                          {tr('Доступ по Telegram ID', 'Authorized Telegram IDs')}
                         </div>
                         <button
                           type="button"
@@ -1709,18 +1914,18 @@ export function SettingsModal({
                           className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-55 text-white text-[11.5px] font-medium inline-flex items-center gap-1.5"
                         >
                           {tgPairingLoading && <Loader2 className="w-3 h-3 animate-spin" />}
-                          <span>Привязать кодом</span>
+                          <span>{tr('Привязать кодом', 'Generate pairing code')}</span>
                         </button>
                       </div>
 
                       {tgStatus.pairingCode && (
                         <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-900 flex flex-wrap items-center justify-between gap-2 text-[12px]">
                           <div className="text-blue-900 dark:text-blue-200">
-                            Отправьте боту:{' '}
+                            {tr('Отправьте боту:', 'Send to the bot:')}{' '}
                             <code className="px-1.5 py-0.5 rounded bg-white dark:bg-[#1A2233] font-mono font-semibold">
                               /pair {tgStatus.pairingCode}
                             </code>{' '}
-                            <span className="text-[11px] opacity-80">(действует 10 мин.)</span>
+                            <span className="text-[11px] opacity-80">{tr('(действует 10 мин.)', '(valid for 10 min)')}</span>
                           </div>
                           <button
                             type="button"
@@ -1738,7 +1943,7 @@ export function SettingsModal({
                             ) : (
                               <Copy className="w-3 h-3" />
                             )}
-                            <span>{copiedPairCmd ? 'Скопировано' : 'Копировать'}</span>
+                            <span>{copiedPairCmd ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                           </button>
                         </div>
                       )}
@@ -1764,7 +1969,7 @@ export function SettingsModal({
                                 type="button"
                                 onClick={() => handleRemoveTelegramUserId(id)}
                                 disabled={tgSaving}
-                                title="Удалить доступ"
+                                title={tr('Удалить доступ', 'Remove access')}
                                 className="p-0.5 rounded text-[#8B929E] hover:text-red-500"
                               >
                                 <X className="w-3 h-3" />
@@ -1774,7 +1979,10 @@ export function SettingsModal({
                         </div>
                       ) : (
                         <p className="text-[11.5px] text-[#B45309] dark:text-[#FBBF24]">
-                          Список пуст — бот никому не отвечает, пока вы не привяжете свой Telegram ID или код.
+                          {tr(
+                            'Список пуст — бот никому не отвечает, пока вы не привяжете свой Telegram ID или код.',
+                            'List is empty — the bot ignores messages until you pair or add your Telegram ID.'
+                          )}
                         </p>
                       )}
 
@@ -1783,7 +1991,7 @@ export function SettingsModal({
                           type="text"
                           value={tgUserIdInput}
                           onChange={(e) => setTgUserIdInput(e.target.value)}
-                          placeholder="Добавить числовой Telegram ID вручную"
+                          placeholder={tr('Добавить числовой Telegram ID вручную', 'Add numeric Telegram ID manually')}
                           className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-[12px] font-mono bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
                         />
                         <button
@@ -1792,7 +2000,7 @@ export function SettingsModal({
                           className="h-8 px-3 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium inline-flex items-center gap-1 disabled:opacity-50"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Добавить</span>
+                          <span>{tr('Добавить', 'Add')}</span>
                         </button>
                       </form>
                     </div>
@@ -1803,7 +2011,7 @@ export function SettingsModal({
                     className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] space-y-2.5"
                   >
                     <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
-                      Создайте бота через{' '}
+                      {tr('Создайте бота через', 'Create a bot via')}{' '}
                       <a
                         href="https://t.me/BotFather"
                         target="_blank"
@@ -1812,7 +2020,8 @@ export function SettingsModal({
                       >
                         @BotFather
                       </a>{' '}
-                      командой <code className="font-mono">/newbot</code> и вставьте токен ниже:
+                      {tr('командой', 'using')} <code className="font-mono">/newbot</code>{' '}
+                      {tr('и вставьте токен ниже:', 'and paste the token below:')}
                     </div>
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
@@ -1828,7 +2037,7 @@ export function SettingsModal({
                         className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-55 text-white text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         {tgSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>Подключить</span>
+                        <span>{tr('Подключить', 'Connect')}</span>
                       </button>
                     </div>
                   </form>
@@ -1851,13 +2060,15 @@ export function SettingsModal({
                 )}
 
                 <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4] leading-relaxed">
-                  Команды: <code className="font-mono">/list</code> (последние),{' '}
-                  <code className="font-mono">/fav</code> (избранное),{' '}
-                  <code className="font-mono">/search</code> (поиск),{' '}
-                  <code className="font-mono">/collections</code> (папки),{' '}
-                  <code className="font-mono">/tags</code> (теги),{' '}
-                  <code className="font-mono">/note</code> (заметка) или просто отправьте любую ссылку с{' '}
-                  <code className="font-mono">#тегами</code>.
+                  {tr('Команды:', 'Commands:')} <code className="font-mono">/list</code> ({tr('последние', 'recent')}),{' '}
+                  <code className="font-mono">/fav</code> ({tr('избранное', 'favorites')}),{' '}
+                  <code className="font-mono">/search</code> ({tr('поиск', 'search')}),{' '}
+                  <code className="font-mono">/collections</code> ({tr('папки', 'folders')}),{' '}
+                  <code className="font-mono">/tags</code> ({tr('теги', 'tags')}),{' '}
+                  <code className="font-mono">/note</code> ({tr('заметка', 'note')}),{' '}
+                  <code className="font-mono">/lang</code> ({tr('язык', 'language')}) —{' '}
+                  {tr('или просто отправьте любую ссылку с', 'or simply send any link with')}{' '}
+                  <code className="font-mono">{tr('#тегами', '#tags')}</code>.
                 </div>
               </section>
 
@@ -1871,16 +2082,24 @@ export function SettingsModal({
                       <Sparkles className="w-4 h-4 text-[#0B72E7] shrink-0" />
                       <span>
                         {aiStatus?.configured
-                          ? `ИИ подключён (${aiStatus.model})`
-                          : 'ИИ-помощник не настроен'}
+                          ? tr(`ИИ подключён (${aiStatus.model})`, `AI Connected (${aiStatus.model})`)
+                          : tr('ИИ-помощник не настроен', 'AI Assistant Not Configured')}
                       </span>
                     </div>
                     <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
                       {aiStatus?.configured
-                        ? `Сервер: ${aiStatus.endpointHost} · ${
-                            aiStatus.hasApiKey ? 'API-ключ задан' : 'локальный режим без ключа'
-                          } · умный поиск, TL;DR и авто-описание YouTube-видео активны`
-                        : 'Опционально: умный поиск, краткие выжимки (TL;DR), авто-описание YouTube-роликов по содержимому и подбор тегов через OpenAI, OpenRouter или локальную Ollama.'}
+                        ? tr(
+                            `Сервер: ${aiStatus.endpointHost} · ${
+                              aiStatus.hasApiKey ? 'API-ключ задан' : 'локальный режим без ключа'
+                            } · умный поиск, TL;DR и авто-описание YouTube-видео активны`,
+                            `Endpoint: ${aiStatus.endpointHost} · ${
+                              aiStatus.hasApiKey ? 'API key set' : 'keyless local mode'
+                            } · smart search, TL;DR, and YouTube summaries enabled`
+                          )
+                        : tr(
+                            'Опционально: умный поиск, краткие выжимки (TL;DR), авто-описание YouTube-роликов по содержимому и подбор тегов через OpenAI, OpenRouter или локальную Ollama.',
+                            'Optional: smart search, TL;DR summaries, YouTube content summaries, and tag suggestions via OpenAI, OpenRouter, or local Ollama.'
+                          )}
                     </p>
                   </div>
 
@@ -1892,7 +2111,7 @@ export function SettingsModal({
                       className="h-8 px-3 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
                     >
                       {aiTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>{aiTesting ? 'Проверка...' : 'Проверить'}</span>
+                      <span>{aiTesting ? tr('Проверка...', 'Testing...') : tr('Проверить', 'Test')}</span>
                     </button>
                   )}
                 </div>
@@ -1919,7 +2138,7 @@ export function SettingsModal({
                     ) : (
                       <ChevronRight className="w-3.5 h-3.5" />
                     )}
-                    <span>Показать переменные .env для подключения ИИ</span>
+                    <span>{tr('Показать переменные .env для подключения ИИ', 'Show .env variables for AI setup')}</span>
                   </button>
                   {showAiEnv && (
                     <div className="mt-2 space-y-1.5">
@@ -1927,7 +2146,7 @@ export function SettingsModal({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(AI_ENV_SNIPPET).catch(() => {});
+                            navigator.clipboard?.writeText(aiEnvSnippet).catch(() => {});
                             setCopiedAiEnv(true);
                             setTimeout(() => setCopiedAiEnv(false), 1500);
                           }}
@@ -1938,11 +2157,11 @@ export function SettingsModal({
                           ) : (
                             <Copy className="w-3 h-3" />
                           )}
-                          <span>{copiedAiEnv ? 'Скопировано' : 'Копировать'}</span>
+                          <span>{copiedAiEnv ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                         </button>
                       </div>
                       <pre className="p-3 rounded-lg bg-[#16181D] text-[#E2E8F0] text-[11.5px] font-mono overflow-x-auto leading-relaxed">
-                        {AI_ENV_SNIPPET}
+                        {aiEnvSnippet}
                       </pre>
                     </div>
                   )}
@@ -1956,38 +2175,41 @@ export function SettingsModal({
                 <div className="p-3.5 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] space-y-1">
                   <div className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-2">
                     <Container className="w-4 h-4 text-[#0B72E7] shrink-0" />
-                    <span>Сервер и Docker</span>
+                    <span>{tr('Сервер и Docker', 'Server & Docker')}</span>
                   </div>
                   <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
-                    Офлайн-копии:{' '}
+                    {tr('Офлайн-копии:', 'Offline copies:')}{' '}
                     <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
-                      Полная HTML-копия страницы (со стилями и картинками, без Gotenberg)
+                      {tr(
+                        'Полная HTML-копия страницы (со стилями и картинками, без Gotenberg)',
+                        'Full standalone HTML snapshot (with styles & images, no Gotenberg required)'
+                      )}
                     </strong>
                     {' · '}
-                    Прокси сборщика:{' '}
+                    {tr('Прокси сборщика:', 'Scraper proxy:')}{' '}
                     <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
                       {stats.scraperProxy?.configured
                         ? `${stats.scraperProxy.protocol.toUpperCase()} (${
-                            stats.scraperProxy.mode === 'always' ? 'всегда' : 'фолбэк'
+                            stats.scraperProxy.mode === 'always' ? tr('всегда', 'always') : tr('фолбэк', 'fallback')
                           })`
-                        : 'не задан'}
+                        : tr('не задан', 'not set')}
                     </strong>
                     {stats.pdfEngineStatus === 'chromium' && (
                       <>
                         {' · '}
-                        Скриншоты обложек:{' '}
+                        {tr('Скриншоты обложек:', 'Cover screenshots:')}{' '}
                         <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
-                          Gotenberg подключён
+                          {tr('Gotenberg подключён', 'Gotenberg connected')}
                         </strong>
                       </>
                     )}
                     {' · '}
                     YouTube yt-dlp:{' '}
                     <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
-                      {stats.ytDlpAvailable ? 'подключён' : 'не найден (доступен в Docker-образе)'}
+                      {stats.ytDlpAvailable ? tr('подключён', 'available') : tr('не найден (доступен в Docker-образе)', 'not found (included in Docker image)')}
                     </strong>
                     {' · '}
-                    Том данных: <code className="font-mono">/data</code>
+                    {tr('Том данных:', 'Data volume:')} <code className="font-mono">/data</code>
                   </div>
                 </div>
 
@@ -2002,7 +2224,7 @@ export function SettingsModal({
                     ) : (
                       <ChevronRight className="w-3.5 h-3.5" />
                     )}
-                    <span>Показать пример docker-compose.yml</span>
+                    <span>{tr('Показать пример docker-compose.yml', 'Show sample docker-compose.yml')}</span>
                   </button>
                   {showDockerCompose && (
                     <div className="mt-2 space-y-1.5">
@@ -2010,7 +2232,7 @@ export function SettingsModal({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(DOCKER_COMPOSE_SNIPPET).catch(() => {});
+                            navigator.clipboard?.writeText(dockerComposeSnippet).catch(() => {});
                             setCopiedCompose(true);
                             setTimeout(() => setCopiedCompose(false), 1500);
                           }}
@@ -2021,11 +2243,11 @@ export function SettingsModal({
                           ) : (
                             <Copy className="w-3 h-3" />
                           )}
-                          <span>{copiedCompose ? 'Скопировано' : 'Копировать'}</span>
+                          <span>{copiedCompose ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                         </button>
                       </div>
                       <pre className="p-3 rounded-lg bg-[#16181D] text-[#E2E8F0] text-[11.5px] font-mono overflow-x-auto leading-relaxed">
-                        {DOCKER_COMPOSE_SNIPPET}
+                        {dockerComposeSnippet}
                       </pre>
                     </div>
                   )}
@@ -2043,14 +2265,20 @@ export function SettingsModal({
                     <div className="font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
                       {authStatus.authEnabled
                         ? authStatus.source === 'env'
-                          ? 'Защита активна (через APP_PASSWORD)'
-                          : 'Защита мастер-паролем активна'
-                        : 'Открытый локальный режим (без пароля)'}
+                          ? tr('Защита активна (через APP_PASSWORD)', 'Protection active (via APP_PASSWORD)')
+                          : tr('Защита мастер-паролем активна', 'Master password protection active')
+                        : tr('Открытый локальный режим (без пароля)', 'Open local mode (no password)')}
                     </div>
                     <p className="text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
                       {authStatus.authEnabled
-                        ? 'Сессия сохраняется в защищённой HttpOnly-cookie на время работы браузера (переживает обновление страницы и новые вкладки, сбрасывается при закрытии браузера).'
-                        : 'Для домашней сети за Tailscale можно оставить без пароля. При публикации через обратный прокси (Caddy / Nginx) задайте мастер-пароль здесь или через переменную APP_PASSWORD в Docker.'}
+                        ? tr(
+                            'Сессия сохраняется в защищённой HttpOnly-cookie на время работы браузера (переживает обновление страницы и новые вкладки, сбрасывается при закрытии браузера).',
+                            'Your session is stored in a secure HttpOnly browser-session cookie (persists across reloads and tabs, clears when the browser closes).'
+                          )
+                        : tr(
+                            'Для домашней сети за Tailscale можно оставить без пароля. При публикации через обратный прокси (Caddy / Nginx) задайте мастер-пароль здесь или через переменную APP_PASSWORD в Docker.',
+                            'Fine to leave open on a home network behind Tailscale. When exposing through a reverse proxy (Caddy / Nginx), set a master password here or via APP_PASSWORD in Docker.'
+                          )}
                     </p>
                   </div>
                 </div>
@@ -2062,7 +2290,7 @@ export function SettingsModal({
                     className="h-8 px-3 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>Выйти</span>
+                    <span>{tr('Выйти', 'Sign Out')}</span>
                   </button>
                 )}
               </div>
@@ -2083,14 +2311,14 @@ export function SettingsModal({
                   <div>
                     <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
                       {authStatus.authEnabled
-                        ? 'Новый мастер-пароль'
-                        : 'Установить мастер-пароль (от 6 символов)'}
+                        ? tr('Новый мастер-пароль', 'New master password')
+                        : tr('Установить мастер-пароль (от 6 символов)', 'Set master password (min. 6 characters)')}
                     </label>
                     <input
                       type="password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Введите надёжный пароль"
+                      placeholder={tr('Введите надёжный пароль', 'Enter a strong password')}
                       className="w-full h-9 px-3 rounded-lg text-[13.5px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
                     />
                   </div>
@@ -2100,7 +2328,7 @@ export function SettingsModal({
                       disabled={secLoading || newPassword.trim().length < 6}
                       className="h-9 px-4 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-50 text-white text-[13px] font-medium"
                     >
-                      {authStatus.authEnabled ? 'Сменить пароль' : 'Включить защиту'}
+                      {authStatus.authEnabled ? tr('Сменить пароль', 'Change Password') : tr('Включить защиту', 'Enable Protection')}
                     </button>
                     {authStatus.authEnabled && (
                       <button
@@ -2109,7 +2337,7 @@ export function SettingsModal({
                         disabled={secLoading}
                         className="h-9 px-3.5 rounded-lg border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 text-[13px] font-medium hover:bg-red-500/10"
                       >
-                        Отключить пароль
+                        {tr('Отключить пароль', 'Disable Password')}
                       </button>
                     )}
                   </div>
@@ -2124,18 +2352,20 @@ export function SettingsModal({
                   <div>
                     <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-2">
                       <KeyRound className="w-4 h-4 text-[#0B72E7] shrink-0" />
-                      <span>API-токены для расширений и приложений</span>
+                      <span>{tr('API-токены для расширений и приложений', 'API Tokens for Extensions & Apps')}</span>
                     </h3>
                     <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] mt-1 leading-relaxed">
-                      Постоянные ключи доступа для расширения браузера, Android-приложения или скриптов.
-                      Не сбрасываются при закрытии браузера и работают отдельно от мастер-пароля.
+                      {tr(
+                        'Постоянные ключи доступа для расширения браузера, Android-приложения или скриптов. Не сбрасываются при закрытии браузера и работают отдельно от мастер-пароля.',
+                        'Persistent access keys for browser extensions, mobile apps, or scripts. They do not expire on browser close and work independently of the master password.'
+                      )}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] text-[12px]">
                   <div className="min-w-0 truncate text-[#5F6672] dark:text-[#A1A7B3]">
-                    Адрес сервера:{' '}
+                    {tr('Адрес сервера:', 'Server URL:')}{' '}
                     <code className="font-mono text-[#181A1F] dark:text-[#F1F3F5]">
                       {getDefaultAppBaseUrl()}
                     </code>
@@ -2150,7 +2380,7 @@ export function SettingsModal({
                     className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0"
                   >
                     {copiedServerUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedServerUrl ? 'Скопировано' : 'Копировать'}</span>
+                    <span>{copiedServerUrl ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                   </button>
                 </div>
 
@@ -2158,20 +2388,26 @@ export function SettingsModal({
                   <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-900 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="text-[12.5px] font-semibold text-emerald-800 dark:text-emerald-200">
-                        Токен «{createdRawToken.name}» создан — скопируйте его сейчас
+                        {tr(
+                          `Токен «${createdRawToken.name}» создан — скопируйте его сейчас`,
+                          `Token "${createdRawToken.name}" created — copy it now`
+                        )}
                       </div>
                       <button
                         type="button"
                         onClick={() => setCreatedRawToken(null)}
                         className="p-0.5 rounded text-emerald-700/70 dark:text-emerald-300/70 hover:text-emerald-900 dark:hover:text-emerald-100"
-                        title="Скрыть"
+                        title={tr('Скрыть', 'Hide')}
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                     <p className="text-[11.5px] text-emerald-700 dark:text-emerald-300/90 leading-relaxed">
-                      Для безопасности полный ключ показывается только один раз — на сервере хранится лишь его хэш.
-                      Передавайте его в заголовке <code className="font-mono">Authorization: Bearer &lt;токен&gt;</code>.
+                      {tr(
+                        'Для безопасности полный ключ показывается только один раз — на сервере хранится лишь его хэш. Передавайте его в заголовке ',
+                        'For security, the full token is shown only once — only its hash is stored on the server. Pass it in the header '
+                      )}
+                      <code className="font-mono">Authorization: Bearer &lt;{tr('токен', 'token')}&gt;</code>.
                     </p>
                     <div className="flex items-center gap-2">
                       <input
@@ -2191,7 +2427,7 @@ export function SettingsModal({
                         className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
                       >
                         {copiedRawToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedRawToken ? 'Скопировано' : 'Копировать'}</span>
+                        <span>{copiedRawToken ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                       </button>
                     </div>
                   </div>
@@ -2209,7 +2445,7 @@ export function SettingsModal({
                     value={newTokenName}
                     onChange={(e) => setNewTokenName(e.target.value)}
                     maxLength={80}
-                    placeholder="Название, напр. Chrome-расширение или Android"
+                    placeholder={tr('Название, напр. Chrome-расширение или Android', 'Name, e.g. Chrome Extension or Android')}
                     className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#2B2D33] border border-[#E2E5EB] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
                   />
                   <button
@@ -2222,18 +2458,21 @@ export function SettingsModal({
                     ) : (
                       <Plus className="w-3.5 h-3.5" />
                     )}
-                    <span>Создать токен</span>
+                    <span>{tr('Создать токен', 'Create Token')}</span>
                   </button>
                 </form>
 
                 {tokensLoading ? (
                   <div className="py-3 text-[12px] text-[#8B929E] flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Загрузка токенов...</span>
+                    <span>{tr('Загрузка токенов...', 'Loading tokens...')}</span>
                   </div>
                 ) : apiTokens.length === 0 ? (
                   <div className="p-3 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-dashed border-[#DCE0E8] dark:border-[#383C45] text-[12px] text-[#6B7280] dark:text-[#9CA3AF]">
-                    Активных API-токенов пока нет. Создайте отдельный токен для каждого устройства или расширения — его можно отозвать в любой момент.
+                    {tr(
+                      'Активных API-токенов пока нет. Создайте отдельный токен для каждого устройства или расширения — его можно отозвать в любой момент.',
+                      'No active API tokens yet. Create a separate token for each device or extension — you can revoke it anytime.'
+                    )}
                   </div>
                 ) : (
                   <div className="divide-y divide-[#ECEEF2] dark:divide-[#30333A] rounded-lg border border-[#E6E8EC] dark:border-[#34373E] overflow-hidden">
@@ -2252,7 +2491,7 @@ export function SettingsModal({
                             </code>
                           </div>
                           <div className="text-[11.5px] text-[#7A8290] dark:text-[#8E96A4]">
-                            Создан: {formatTokenDate(item.created_at)} · Активность: {formatTokenDate(item.last_used_at)}
+                            {tr('Создан:', 'Created:')} {formatTokenDate(item.created_at)} · {tr('Активность:', 'Last used:')} {formatTokenDate(item.last_used_at)}
                           </div>
                         </div>
                         <button
@@ -2266,7 +2505,7 @@ export function SettingsModal({
                           ) : (
                             <Trash2 className="w-3 h-3" />
                           )}
-                          <span>Отозвать</span>
+                          <span>{tr('Отозвать', 'Revoke')}</span>
                         </button>
                       </div>
                     ))}
@@ -2285,7 +2524,7 @@ export function SettingsModal({
                 >
                   <div className="flex items-center gap-2 text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
                     <Globe className="w-4 h-4 text-[#0B72E7] shrink-0" />
-                    <span>Доступ внешних веб-клиентов (CORS)</span>
+                    <span>{tr('Доступ внешних веб-клиентов (CORS)', 'External Web Clients Access (CORS)')}</span>
                   </div>
                   {showCorsAdvanced ? (
                     <ChevronDown className="w-4 h-4 text-[#7A8290]" />
@@ -2294,16 +2533,19 @@ export function SettingsModal({
                   )}
                 </button>
                 <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
-                  Расширения браузера (<code className="font-mono">chrome-extension://</code>,{' '}
-                  <code className="font-mono">moz-extension://</code>) и Android-приложения работают с API-токенами сразу.
-                  Дополнительные адреса нужны только если вы подключаете сторонний веб-сайт.
+                  {tr('Расширения браузера', 'Browser extensions')} (<code className="font-mono">chrome-extension://</code>,{' '}
+                  <code className="font-mono">moz-extension://</code>){' '}
+                  {tr(
+                    'и Android-приложения работают с API-токенами сразу. Дополнительные адреса нужны только если вы подключаете сторонний веб-сайт.',
+                    'and mobile apps work with API tokens right away. Extra origins are only needed if you connect a third-party web app.'
+                  )}
                 </p>
 
                 {showCorsAdvanced && (
                   <form onSubmit={handleSaveCorsOrigins} className="space-y-2.5 pt-1">
                     {corsEnvOrigins.length > 0 && (
                       <div className="p-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                        Из переменной <code className="font-mono">CORS_ALLOWED_ORIGINS</code>:{' '}
+                        {tr('Из переменной', 'From')} <code className="font-mono">CORS_ALLOWED_ORIGINS</code>:{' '}
                         <span className="font-mono text-[#181A1F] dark:text-[#F1F3F5]">
                           {corsEnvOrigins.join(', ')}
                         </span>
@@ -2312,7 +2554,10 @@ export function SettingsModal({
 
                     <div>
                       <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                        Разрешённые веб-источники (по одному на строку, без «*» и путей)
+                        {tr(
+                          'Разрешённые веб-источники (по одному на строку, без «*» и путей)',
+                          'Allowed web origins (one per line, no "*" or paths)'
+                        )}
                       </label>
                       <textarea
                         rows={3}
@@ -2340,7 +2585,7 @@ export function SettingsModal({
                       className="h-8 px-3.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50"
                     >
                       {corsSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>Сохранить источники</span>
+                      <span>{tr('Сохранить источники', 'Save Origins')}</span>
                     </button>
                   </form>
                 )}

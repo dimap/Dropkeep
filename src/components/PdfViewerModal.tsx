@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
 import type { Bookmark } from '../types';
 import { formatBytes, formatShortDate, isSafeExternalHref } from '../utils/icons';
 
@@ -121,6 +122,7 @@ export function PdfViewerModal({
   onRefreshSnapshot,
   refreshing,
 }: PdfViewerModalProps) {
+  const { tr } = useI18n();
   const [format, setFormat] = useState<'html' | 'pdf' | null>(null);
   const [rawHtml, setRawHtml] = useState('');
   const [viewportMode, setViewportMode] = useState<ViewportMode>('desktop');
@@ -170,7 +172,11 @@ export function PdfViewerModal({
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Не удалось отобразить офлайн-копию');
+          setError(
+            err instanceof Error
+              ? err.message
+              : tr('Не удалось отобразить офлайн-копию', 'Failed to display offline copy')
+          );
         }
       })
       .finally(() => {
@@ -225,17 +231,19 @@ export function PdfViewerModal({
             <div className="text-[12px] text-[#7A828F] dark:text-[#8E96A4] flex items-center gap-2 tabular-nums">
               <span>
                 {format === 'pdf'
-                  ? 'PDF (архив)'
+                  ? tr('PDF (архив)', 'PDF (archive)')
                   : isFullPage
-                    ? 'Копия веб-страницы (HTML)'
-                    : 'Офлайн-копия HTML'}
+                    ? tr('Копия веб-страницы (HTML)', 'Archived web page (HTML)')
+                    : tr('Офлайн-копия HTML', 'Offline HTML copy')}
               </span>
               <span aria-hidden="true">·</span>
               <span>{formatBytes(bookmark.snapshot_size)}</span>
               {format === 'pdf' && numPages > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{numPages} стр.</span>
+                  <span>
+                    {numPages} {tr('стр.', 'pp.')}
+                  </span>
                 </>
               )}
               {bookmark.snapshot_created_at && (
@@ -254,7 +262,7 @@ export function PdfViewerModal({
                 <button
                   type="button"
                   onClick={() => setViewportMode('desktop')}
-                  title="Ширина ПК (100%)"
+                  title={tr('Ширина ПК (100%)', 'Desktop width (100%)')}
                   aria-pressed={viewportMode === 'desktop'}
                   className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
                     viewportMode === 'desktop'
@@ -267,7 +275,7 @@ export function PdfViewerModal({
                 <button
                   type="button"
                   onClick={() => setViewportMode('mobile')}
-                  title="Мобильный вид (420px)"
+                  title={tr('Мобильный вид (420px)', 'Mobile view (420px)')}
                   aria-pressed={viewportMode === 'mobile'}
                   className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
                     viewportMode === 'mobile'
@@ -286,16 +294,16 @@ export function PdfViewerModal({
                 <div className="flex items-center rounded-lg bg-[#F4F5F7] dark:bg-[#2A2C31] p-0.5">
                   {(
                     [
-                      { id: 'light', label: 'Светлая', dot: 'bg-white border border-[#CBD5E1]' },
-                      { id: 'sepia', label: 'Сепия', dot: 'bg-[#F4EBD5] border border-[#D4C3A1]' },
-                      { id: 'dark', label: 'Тёмная', dot: 'bg-[#1B1D22] border border-[#475569]' },
+                      { id: 'light', label: tr('Светлая', 'Light'), dot: 'bg-white border border-[#CBD5E1]' },
+                      { id: 'sepia', label: tr('Сепия', 'Sepia'), dot: 'bg-[#F4EBD5] border border-[#D4C3A1]' },
+                      { id: 'dark', label: tr('Тёмная', 'Dark'), dot: 'bg-[#1B1D22] border border-[#475569]' },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => setReaderTheme(opt.id)}
-                      title={`Тема чтения: ${opt.label}`}
+                      title={tr(`Тема чтения: ${opt.label}`, `Reader theme: ${opt.label}`)}
                       aria-pressed={readerTheme === opt.id}
                       className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
                         readerTheme === opt.id
@@ -312,8 +320,8 @@ export function PdfViewerModal({
                   <button
                     type="button"
                     onClick={() => setFontScale((s) => Math.max(0.85, Number((s - 0.1).toFixed(2))))}
-                    aria-label="Уменьшить шрифт"
-                    title="Уменьшить шрифт"
+                    aria-label={tr('Уменьшить шрифт', 'Decrease font size')}
+                    title={tr('Уменьшить шрифт', 'Decrease font size')}
                     className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                   >
                     <Minus className="w-3.5 h-3.5" />
@@ -324,8 +332,8 @@ export function PdfViewerModal({
                   <button
                     type="button"
                     onClick={() => setFontScale((s) => Math.min(1.4, Number((s + 0.1).toFixed(2))))}
-                    aria-label="Увеличить шрифт"
-                    title="Увеличить шрифт"
+                    aria-label={tr('Увеличить шрифт', 'Increase font size')}
+                    title={tr('Увеличить шрифт', 'Increase font size')}
                     className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -340,7 +348,7 @@ export function PdfViewerModal({
                 <button
                   type="button"
                   onClick={() => setScale((s) => Math.max(0.5, Number((s - 0.15).toFixed(2))))}
-                  aria-label="Уменьшить масштаб"
+                  aria-label={tr('Уменьшить масштаб', 'Zoom out')}
                   className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
@@ -351,7 +359,7 @@ export function PdfViewerModal({
                 <button
                   type="button"
                   onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.15).toFixed(2))))}
-                  aria-label="Увеличить масштаб"
+                  aria-label={tr('Увеличить масштаб', 'Zoom in')}
                   className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
@@ -363,11 +371,11 @@ export function PdfViewerModal({
               type="button"
               onClick={onRefreshSnapshot}
               disabled={refreshing}
-              title="Обновить офлайн-копию со страницы"
+              title={tr('Обновить офлайн-копию со страницы', 'Refresh offline copy from page')}
               className="h-8 px-2.5 rounded-lg border border-[#E2E5EB] dark:border-[#383B42] text-[12px] font-medium text-[#2C313A] dark:text-[#E5E7EB] hover:border-[#0B72E7] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">Обновить</span>
+              <span className="hidden md:inline">{tr('Обновить', 'Refresh')}</span>
             </button>
 
             <button
@@ -376,7 +384,9 @@ export function PdfViewerModal({
               className="h-8 px-3 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{format === 'pdf' ? 'Скачать PDF' : 'Скачать .html'}</span>
+              <span className="hidden sm:inline">
+                {format === 'pdf' ? tr('Скачать PDF', 'Download PDF') : tr('Скачать .html', 'Download .html')}
+              </span>
             </button>
 
             {waybackHref && (
@@ -384,7 +394,7 @@ export function PdfViewerModal({
                 href={waybackHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Открыть историю страницы в Wayback Machine"
+                title={tr('Открыть историю страницы в Wayback Machine', 'Open page history in Wayback Machine')}
                 className="w-8 h-8 rounded-lg border border-[#E2E5EB] dark:border-[#383B42] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#0B72E7]"
               >
                 <History className="w-3.5 h-3.5" />
@@ -396,7 +406,7 @@ export function PdfViewerModal({
                 href={bookmark.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Открыть оригинал"
+                title={tr('Открыть оригинал', 'Open original')}
                 className="w-8 h-8 rounded-lg border border-[#E2E5EB] dark:border-[#383B42] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#0B72E7]"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -406,7 +416,7 @@ export function PdfViewerModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть просмотр копии"
+              aria-label={tr('Закрыть просмотр копии', 'Close archive viewer')}
               className="w-8 h-8 rounded-lg flex items-center justify-center text-[#8B929E] hover:bg-[#F3F4F6] dark:hover:bg-[#30333A]"
             >
               <X className="w-4 h-4" />
@@ -418,19 +428,19 @@ export function PdfViewerModal({
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-[13px] text-[#5F6672] dark:text-[#A1A7B3] bg-[#F6F7F9] dark:bg-[#141518]">
             <Loader2 className="w-5 h-5 animate-spin text-[#0B72E7]" />
-            <span>Загрузка офлайн-копии...</span>
+            <span>{tr('Загрузка офлайн-копии...', 'Loading offline copy...')}</span>
           </div>
         ) : error ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#F6F7F9] dark:bg-[#141518]">
             <p className="text-[13.5px] text-red-600 dark:text-red-400">
-              {error || 'Не удалось загрузить документ'}
+              {error || tr('Не удалось загрузить документ', 'Failed to load document')}
             </p>
             <button
               type="button"
               onClick={handleDownload}
               className="h-9 px-4 rounded-lg bg-[#0B72E7] text-white text-[13px] font-medium"
             >
-              Скачать файл
+              {tr('Скачать файл', 'Download file')}
             </button>
           </div>
         ) : format === 'html' ? (
@@ -445,7 +455,7 @@ export function PdfViewerModal({
             <iframe
               sandbox="allow-popups allow-popups-to-escape-sandbox"
               srcDoc={iframeHtml}
-              title={bookmark.title || 'Офлайн-копия страницы'}
+              title={bookmark.title || tr('Офлайн-копия страницы', 'Offline page copy')}
               className={`h-full border-0 bg-white ${
                 isFullPage && viewportMode === 'mobile'
                   ? 'w-[420px] max-w-full rounded-lg shadow-lg border border-[#D4D8DF] dark:border-[#34373E]'
@@ -456,7 +466,7 @@ export function PdfViewerModal({
         ) : !pdfDoc ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#F6F7F9] dark:bg-[#141518]">
             <p className="text-[13.5px] text-red-600 dark:text-red-400">
-              Не удалось отобразить документ
+              {tr('Не удалось отобразить документ', 'Failed to display document')}
             </p>
           </div>
         ) : (

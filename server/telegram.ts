@@ -31,6 +31,9 @@ try {
 const SETTING_TOKEN_KEY = 'telegram_bot_token';
 const SETTING_ENABLED_KEY = 'telegram_bot_enabled';
 const SETTING_ALLOWED_USERS_KEY = 'telegram_allowed_users';
+const SETTING_USER_LANGS_KEY = 'telegram_user_langs';
+
+export type BotLang = 'ru' | 'en';
 
 const BOT_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{20,}$/;
 const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"'()]+/gi;
@@ -62,6 +65,7 @@ interface TelegramUser {
   is_bot?: boolean;
   first_name?: string;
   username?: string;
+  language_code?: string;
 }
 
 interface TelegramChat {
@@ -226,6 +230,84 @@ function getAllowedUserIdSet(): Set<string> {
   return new Set([...getEnvAllowedUsers(), ...getDbAllowedUsers()]);
 }
 
+function normalizeBotLang(raw?: string | null): BotLang | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const clean = raw.trim().toLowerCase();
+  if (clean === 'ru' || clean.startsWith('ru-') || clean.startsWith('ru_')) return 'ru';
+  if (clean === 'en' || clean.startsWith('en-') || clean.startsWith('en_')) return 'en';
+  return null;
+}
+
+export function detectLangFromTelegramCode(languageCode?: string): BotLang {
+  if (!languageCode || typeof languageCode !== 'string') return 'en';
+  const clean = languageCode.trim().toLowerCase();
+  if (!clean) return 'en';
+  if (
+    clean.startsWith('ru') ||
+    clean.startsWith('uk') ||
+    clean.startsWith('be') ||
+    clean.startsWith('kk')
+  ) {
+    return 'ru';
+  }
+  return 'en';
+}
+
+function readUserLangMap(): Record<string, BotLang> {
+  const raw = getSetting(SETTING_USER_LANGS_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, BotLang> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string') {
+        const norm = normalizeBotLang(v);
+        if (norm) out[k] = norm;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function getTelegramUserLang(
+  userId?: number,
+  chatId?: number,
+  languageCode?: string
+): BotLang {
+  const map = readUserLangMap();
+  if (userId !== undefined && Number.isFinite(userId)) {
+    const saved = map[String(userId)];
+    if (saved) return saved;
+  }
+  if (chatId !== undefined && Number.isFinite(chatId)) {
+    const saved = map[String(chatId)];
+    if (saved) return saved;
+  }
+  return detectLangFromTelegramCode(languageCode);
+}
+
+export function setTelegramUserLang(lang: BotLang, userId?: number, chatId?: number): void {
+  const map = readUserLangMap();
+  if (userId !== undefined && Number.isFinite(userId)) {
+    delete map[String(userId)];
+    map[String(userId)] = lang;
+  }
+  if (chatId !== undefined && Number.isFinite(chatId)) {
+    delete map[String(chatId)];
+    map[String(chatId)] = lang;
+  }
+  const entries = Object.entries(map);
+  const trimmed = entries.length > 500 ? Object.fromEntries(entries.slice(-500)) : map;
+  setSetting(SETTING_USER_LANGS_KEY, JSON.stringify(trimmed));
+}
+
+function bt(lang: BotLang, ru: string, en: string): string {
+  return lang === 'en' ? en : ru;
+}
+
 function isAuthorizedUser(userId?: number, chatId?: number): boolean {
   const allowed = getAllowedUserIdSet();
   if (allowed.size === 0) return false;
@@ -263,10 +345,10 @@ export function getTelegramBotStatus(): TelegramBotStatus {
   };
 }
 
-export function generateTelegramPairingCode(): { code: string; expiresAt: string } {
+export function generateTelegramPairingCode(lang: BotLang = 'ru'): { code: string; expiresAt: string } {
   const { token } = getEffectiveTokenConfig();
   if (!token) {
-    throw new Error('Сначала сохраните токен Telegram-бота');
+    throw new Error(bt(lang, 'Сначала сохраните токен Telegram-бота', 'Save your Telegram bot token first'));
   }
   const rawCode = String(crypto.randomInt(100000, 1000000));
   const codeHash = crypto.createHash('sha256').update(rawCode).digest('hex');
@@ -317,12 +399,14 @@ export async function saveTelegramBotConfig(input: {
   clearToken?: boolean;
   enabled?: boolean;
   allowedUsers?: string[];
+  lang?: BotLang;
 }): Promise<TelegramBotStatus> {
   const envToken = getEnvToken();
+  const lang: BotLang = input.lang === 'en' ? 'en' : 'ru';
 
   if (input.clearToken) {
     if (envToken) {
-      throw new Error('Токен задан через переменную окружения TELEGRAM_BOT_TOKEN');
+      throw new Error(bt(lang, 'Токен задан через переменную окружения TELEGRAM_BOT_TOKEN', 'Token is configured via the TELEGRAM_BOT_TOKEN environment variable'));
     }
     deleteSetting(SETTING_TOKEN_KEY);
     deleteSetting(SETTING_ENABLED_KEY);
@@ -330,11 +414,17 @@ export async function saveTelegramBotConfig(input: {
     lastError = '';
   } else if (typeof input.token === 'string' && input.token.trim()) {
     if (envToken) {
-      throw new Error('Токен задан через переменную окружения TELEGRAM_BOT_TOKEN');
+      throw new Error(bt(lang, 'Токен задан через переменную окружения TELEGRAM_BOT_TOKEN', 'Token is configured via the TELEGRAM_BOT_TOKEN environment variable'));
     }
     const cleanToken = input.token.trim();
     if (!BOT_TOKEN_RE.test(cleanToken)) {
-      throw new Error('Некорректный формат токена (ожидается строка от @BotFather вида 123456789:ABC...)');
+      throw new Error(
+        bt(
+          lang,
+          'Некорректный формат токена (ожидается строка от @BotFather вида 123456789:ABC...)',
+          'Invalid token format (expected a @BotFather token like 123456789:ABC...)'
+        )
+      );
     }
     const me = await callTelegramApi<TelegramUser>(cleanToken, 'getMe', {});
     setSetting(SETTING_TOKEN_KEY, cleanToken);
@@ -365,14 +455,14 @@ export async function saveTelegramBotConfig(input: {
   return getTelegramBotStatus();
 }
 
-export async function testTelegramBotConnection(): Promise<{
+export async function testTelegramBotConnection(lang: BotLang = 'ru'): Promise<{
   ok: boolean;
   username: string;
   name: string;
 }> {
   const { token } = getEffectiveTokenConfig();
   if (!token) {
-    throw new Error('Токен Telegram-бота не настроен');
+    throw new Error(bt(lang, 'Токен Telegram-бота не настроен', 'Telegram bot token is not configured'));
   }
   const me = await callTelegramApi<TelegramUser>(token, 'getMe', {});
   botIdentity = {
@@ -587,14 +677,84 @@ function getTypeEmoji(type: BookmarkType): string {
   }
 }
 
-const MAIN_MENU_KEYBOARD = {
-  keyboard: [
-    [{ text: '📚 Последние' }, { text: '⭐ Избранное' }, { text: '🔍 Поиск' }],
-    [{ text: '📁 Коллекции' }, { text: '🏷 Теги' }, { text: '📊 Статистика' }],
-  ],
-  resize_keyboard: true,
-  is_persistent: true,
-};
+export function getMainMenuKeyboard(lang: BotLang) {
+  return {
+    keyboard:
+      lang === 'en'
+        ? [
+            [{ text: '📚 Recent' }, { text: '⭐ Favorites' }, { text: '🔍 Search' }],
+            [{ text: '📁 Collections' }, { text: '🏷 Tags' }, { text: '📊 Stats' }],
+          ]
+        : [
+            [{ text: '📚 Последние' }, { text: '⭐ Избранное' }, { text: '🔍 Поиск' }],
+            [{ text: '📁 Коллекции' }, { text: '🏷 Теги' }, { text: '📊 Статистика' }],
+          ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
+export function buildLanguagePickerResponse(currentLang: BotLang): {
+  text: string;
+  keyboard: InlineButton[][];
+} {
+  return {
+    text: bt(
+      currentLang,
+      '🌐 <b>Язык бота:</b> выберите Русский или English.\nВы также можете использовать <code>/lang ru</code> или <code>/lang en</code>.',
+      '🌐 <b>Bot language:</b> choose Russian or English.\nYou can also run <code>/lang ru</code> or <code>/lang en</code>.'
+    ),
+    keyboard: [
+      [
+        {
+          text: `${currentLang === 'ru' ? '✓ ' : ''}🇷🇺 Русский`,
+          callback_data: 'lang:ru',
+        },
+        {
+          text: `${currentLang === 'en' ? '✓ ' : ''}🇬🇧 English`,
+          callback_data: 'lang:en',
+        },
+      ],
+    ],
+  };
+}
+
+export function buildHelpText(lang: BotLang): string {
+  if (lang === 'en') {
+    return [
+      '👋 <b>Dropkeep is ready!</b>',
+      '',
+      '<b>How to add a bookmark:</b>',
+      '• Send or forward any link — you can include <code>#tags</code> and a note in the same message.',
+      '• Send plain text or <code>/note Text</code> to create a note.',
+      '',
+      '<b>Browse and search:</b>',
+      '• /list — recent bookmarks',
+      '• /fav — favorites',
+      '• /search &lt;query&gt; — search (supports <code>#tags</code>, <code>domain:</code>, <code>is:youtube</code>, <code>is:github</code>)',
+      '• /collections — folders and collections',
+      '• /tags — tags',
+      '• /stats — library stats',
+      '• /lang — switch bot language (RU / EN)',
+    ].join('\n');
+  }
+  return [
+    '👋 <b>Dropkeep на связи!</b>',
+    '',
+    '<b>Как добавить закладку:</b>',
+    '• Просто отправьте или перешлите ссылку — можно добавить <code>#теги</code> и заметку в этом же сообщении.',
+    '• Отправьте обычный текст или <code>/note Текст</code>, чтобы создать заметку.',
+    '',
+    '<b>Как смотреть и искать:</b>',
+    '• /list — последние закладки',
+    '• /fav — избранное',
+    '• /search &lt;запрос&gt; — поиск (поддерживаются <code>#теги</code>, <code>domain:</code>, <code>is:youtube</code>, <code>is:github</code>)',
+    '• /collections — папки и коллекции',
+    '• /tags — теги',
+    '• /stats — статистика библиотеки',
+    '• /lang — сменить язык бота (RU / EN)',
+  ].join('\n');
+}
 
 async function sendTelegramMessage(
   token: string,
@@ -603,6 +763,7 @@ async function sendTelegramMessage(
   options?: {
     inlineKeyboard?: InlineButton[][];
     replyKeyboard?: boolean;
+    lang?: BotLang;
     disablePreview?: boolean;
   }
 ): Promise<void> {
@@ -615,7 +776,7 @@ async function sendTelegramMessage(
   if (options?.inlineKeyboard && options.inlineKeyboard.length > 0) {
     payload.reply_markup = { inline_keyboard: options.inlineKeyboard };
   } else if (options?.replyKeyboard) {
-    payload.reply_markup = MAIN_MENU_KEYBOARD;
+    payload.reply_markup = getMainMenuKeyboard(options.lang || 'ru');
   }
   await callTelegramApi(token, 'sendMessage', payload);
 }
@@ -643,10 +804,17 @@ async function editTelegramMessage(
   }
 }
 
-function formatBookmarkSummaryLine(bm: BookmarkRecord, index: number, colMap: Map<string, string>): string {
+function formatBookmarkSummaryLine(
+  bm: BookmarkRecord,
+  index: number,
+  colMap: Map<string, string>,
+  lang: BotLang = 'ru'
+): string {
   const icon = getTypeEmoji(bm.type);
   const favStar = bm.is_favorite ? ' ⭐' : '';
-  const title = escapeHtml(truncateText(bm.title || bm.domain || 'Без названия', 95));
+  const title = escapeHtml(
+    truncateText(bm.title || bm.domain || bt(lang, 'Без названия', 'Untitled'), 95)
+  );
   const titlePart = isHttpUrl(bm.url)
     ? `<a href="${escapeHtml(bm.url)}">${title}</a>`
     : `<b>${title}</b>`;
@@ -672,29 +840,32 @@ function formatBookmarkSummaryLine(bm: BookmarkRecord, index: number, colMap: Ma
   return lines.join('\n');
 }
 
-function buildBookmarkListResponse(ctx: ListContext): {
+export function buildBookmarkListResponse(
+  ctx: ListContext,
+  lang: BotLang = 'ru'
+): {
   text: string;
   keyboard: InlineButton[][];
 } {
   const collections = listCollections();
   const colMap = new Map(collections.map((c) => [c.id, c.title]));
 
-  let heading = '📚 <b>Последние закладки</b>';
+  let heading = bt(lang, '📚 <b>Последние закладки</b>', '📚 <b>Recent bookmarks</b>');
   let items: BookmarkRecord[] = [];
   let pageCallbackPrefix = 'l:r';
 
   if (ctx.kind === 'fav') {
-    heading = '⭐ <b>Избранные закладки</b>';
+    heading = bt(lang, '⭐ <b>Избранные закладки</b>', '⭐ <b>Favorite bookmarks</b>');
     items = listBookmarks({ scope: 'favorites', sort: 'newest', includeContent: false });
     pageCallbackPrefix = 'l:f';
   } else if (ctx.kind === 'search') {
     const q = (ctx.query || '').trim();
-    heading = `🔍 <b>Поиск:</b> <code>${escapeHtml(q)}</code>`;
+    heading = `${bt(lang, '🔍 <b>Поиск:</b>', '🔍 <b>Search:</b>')} <code>${escapeHtml(q)}</code>`;
     items = listBookmarks({ scope: 'all', search: q, sort: 'newest', includeContent: false });
     const token = shortTokenForString('sq', q, searchQueryCache);
     pageCallbackPrefix = `l:s:${token}`;
   } else if (ctx.kind === 'col' && ctx.collectionId) {
-    const colTitle = colMap.get(ctx.collectionId) || 'Коллекция';
+    const colTitle = colMap.get(ctx.collectionId) || bt(lang, 'Коллекция', 'Collection');
     heading = `📁 <b>${escapeHtml(colTitle)}</b>`;
     items = listBookmarks({
       scope: 'collection',
@@ -716,8 +887,12 @@ function buildBookmarkListResponse(ctx: ListContext): {
   if (items.length === 0) {
     const emptyText =
       ctx.kind === 'search'
-        ? `${heading}\n\nНичего не найдено. Попробуйте другой запрос, #тег или оператор вроде <code>is:youtube</code>.`
-        : `${heading}\n\nПока здесь пусто.`;
+        ? `${heading}\n\n${bt(
+            lang,
+            'Ничего не найдено. Попробуйте другой запрос, #тег или оператор вроде <code>is:youtube</code>.',
+            'Nothing found. Try another query, #tag, or operator like <code>is:youtube</code>.'
+          )}`
+        : `${heading}\n\n${bt(lang, 'Пока здесь пусто.', 'Nothing here yet.')}`;
     return { text: emptyText, keyboard: [] };
   }
 
@@ -725,15 +900,19 @@ function buildBookmarkListResponse(ctx: ListContext): {
   const page = Math.max(0, Math.min(totalPages - 1, ctx.page));
   const slice = items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
-  const headerLine = `${heading} · <i>${items.length} шт.</i> (стр. ${page + 1}/${totalPages})`;
+  const headerLine = bt(
+    lang,
+    `${heading} · <i>${items.length} шт.</i> (стр. ${page + 1}/${totalPages})`,
+    `${heading} · <i>${items.length} items</i> (page ${page + 1}/${totalPages})`
+  );
   const bodyLines = slice.map((bm, idx) =>
-    formatBookmarkSummaryLine(bm, page * PAGE_SIZE + idx + 1, colMap)
+    formatBookmarkSummaryLine(bm, page * PAGE_SIZE + idx + 1, colMap, lang)
   );
 
   const keyboard: InlineButton[][] = [];
   // Per-item detail buttons (2 per row for clean mobile touch targets)
   const itemButtons: InlineButton[] = slice.map((bm, idx) => ({
-    text: `${page * PAGE_SIZE + idx + 1}. ${truncateText(bm.title || bm.domain || 'Запись', 22)}`,
+    text: `${page * PAGE_SIZE + idx + 1}. ${truncateText(bm.title || bm.domain || bt(lang, 'Запись', 'Item'), 22)}`,
     callback_data: `v:${bm.id}`,
   }));
   for (let i = 0; i < itemButtons.length; i += 2) {
@@ -743,11 +922,17 @@ function buildBookmarkListResponse(ctx: ListContext): {
   if (totalPages > 1) {
     const navRow: InlineButton[] = [];
     if (page > 0) {
-      navRow.push({ text: '⬅️ Назад', callback_data: `${pageCallbackPrefix}:${page - 1}` });
+      navRow.push({
+        text: bt(lang, '⬅️ Назад', '⬅️ Prev'),
+        callback_data: `${pageCallbackPrefix}:${page - 1}`,
+      });
     }
     navRow.push({ text: `${page + 1} / ${totalPages}`, callback_data: 'noop' });
     if (page + 1 < totalPages) {
-      navRow.push({ text: '➡️ Далее', callback_data: `${pageCallbackPrefix}:${page + 1}` });
+      navRow.push({
+        text: bt(lang, '➡️ Далее', '➡️ Next'),
+        callback_data: `${pageCallbackPrefix}:${page + 1}`,
+      });
     }
     keyboard.push(navRow);
   }
@@ -758,10 +943,11 @@ function buildBookmarkListResponse(ctx: ListContext): {
   };
 }
 
-function buildBookmarkDetailResponse(
+export function buildBookmarkDetailResponse(
   bm: BookmarkRecord,
-  options?: { backCallback?: string; headerPrefix?: string }
+  options?: { backCallback?: string; headerPrefix?: string; lang?: BotLang }
 ): { text: string; keyboard: InlineButton[][] } {
+  const lang: BotLang = options?.lang || 'ru';
   const collections = listCollections();
   const colMap = new Map(collections.map((c) => [c.id, c.title]));
   const icon = getTypeEmoji(bm.type);
@@ -771,14 +957,16 @@ function buildBookmarkDetailResponse(
     lines.push(options.headerPrefix, '');
   }
 
-  lines.push(`${icon} <b>${escapeHtml(bm.title || bm.domain || 'Без названия')}</b>${bm.is_favorite ? ' ⭐' : ''}`);
+  lines.push(
+    `${icon} <b>${escapeHtml(bm.title || bm.domain || bt(lang, 'Без названия', 'Untitled'))}</b>${bm.is_favorite ? ' ⭐' : ''}`
+  );
 
   const meta: string[] = [];
   if (bm.domain) meta.push(escapeHtml(bm.domain));
   if (bm.collection_id && colMap.has(bm.collection_id)) {
     meta.push(`📁 ${escapeHtml(colMap.get(bm.collection_id)!)}`);
   }
-  if (bm.is_trashed) meta.push('🗑 В корзине');
+  if (bm.is_trashed) meta.push(bt(lang, '🗑 В корзине', '🗑 In Trash'));
   if (meta.length > 0) {
     lines.push(`<i>${meta.join(' · ')}</i>`);
   }
@@ -802,27 +990,29 @@ function buildBookmarkDetailResponse(
   const keyboard: InlineButton[][] = [];
   const row1: InlineButton[] = [
     {
-      text: bm.is_favorite ? '★ В избранном' : '⭐ В избранное',
+      text: bm.is_favorite
+        ? bt(lang, '★ В избранном', '★ Favorited')
+        : bt(lang, '⭐ В избранное', '⭐ Favorite'),
       callback_data: `f:${bm.id}`,
     },
     {
-      text: '📁 Папка',
+      text: bt(lang, '📁 Папка', '📁 Folder'),
       callback_data: `pc:${bm.id}`,
     },
   ];
   if (bm.is_trashed) {
-    row1.push({ text: '↩️ Вернуть', callback_data: `rs:${bm.id}` });
+    row1.push({ text: bt(lang, '↩️ Вернуть', '↩️ Restore'), callback_data: `rs:${bm.id}` });
   } else {
-    row1.push({ text: '🗑 В корзину', callback_data: `tr:${bm.id}` });
+    row1.push({ text: bt(lang, '🗑 В корзину', '🗑 Trash'), callback_data: `tr:${bm.id}` });
   }
   keyboard.push(row1);
 
   const row2: InlineButton[] = [];
   if (isHttpUrl(bm.url)) {
-    row2.push({ text: '↗️ Открыть ссылку', url: bm.url });
+    row2.push({ text: bt(lang, '↗️ Открыть ссылку', '↗️ Open link'), url: bm.url });
   }
   if (options?.backCallback) {
-    row2.push({ text: '⬅️ К списку', callback_data: options.backCallback });
+    row2.push({ text: bt(lang, '⬅️ К списку', '⬅️ Back to list'), callback_data: options.backCallback });
   }
   if (row2.length > 0) {
     keyboard.push(row2);
@@ -848,7 +1038,7 @@ function getCollectionPathTitle(col: CollectionRecord, byId: Map<string, Collect
 
 async function createBookmarkFromUrlInput(
   rawUrl: string,
-  extra: { tags?: string[]; note?: string }
+  extra: { tags?: string[]; note?: string; lang?: BotLang }
 ): Promise<BookmarkRecord> {
   const meta = await scrapeUrlMetadata(rawUrl);
   let cover = meta.cover;
@@ -874,6 +1064,7 @@ async function createBookmarkFromUrlInput(
           title,
           excerpt,
           readerContent,
+          lang: extra.lang || 'ru',
         });
         if (aiRes.excerpt) {
           excerpt = aiRes.excerpt;
@@ -971,6 +1162,7 @@ async function handleSaveUrlsMessage(
   token: string,
   chatId: number,
   rawText: string,
+  lang: BotLang,
   entities?: TelegramMessageEntity[]
 ): Promise<boolean> {
   const { urls, tags, note } = extractUrlsAndMetaFromText(rawText, entities);
@@ -985,21 +1177,36 @@ async function handleSaveUrlsMessage(
       const dupKey = crypto.createHash('sha1').update(`${chatId}:${targetUrl}`).digest('base64url').slice(0, 10);
       setBoundedMap(pendingDuplicateUrlCache, dupKey, { url: targetUrl, tags, note });
       const detail = buildBookmarkDetailResponse(existing, {
-        headerPrefix: 'ℹ️ <b>Эта ссылка уже сохранена в Dropkeep</b>',
+        headerPrefix: bt(
+          lang,
+          'ℹ️ <b>Эта ссылка уже сохранена в Dropkeep</b>',
+          'ℹ️ <b>This link is already saved in Dropkeep</b>'
+        ),
+        lang,
       });
-      detail.keyboard.push([{ text: '➕ Сохранить ещё одну копию', callback_data: `dup:${dupKey}` }]);
+      detail.keyboard.push([
+        {
+          text: bt(lang, '➕ Сохранить ещё одну копию', '➕ Save another copy'),
+          callback_data: `dup:${dupKey}`,
+        },
+      ]);
       await sendTelegramMessage(token, chatId, detail.text, { inlineKeyboard: detail.keyboard });
       return true;
     }
 
     try {
-      const created = await createBookmarkFromUrlInput(targetUrl, { tags, note });
+      const created = await createBookmarkFromUrlInput(targetUrl, { tags, note, lang });
       const detail = buildBookmarkDetailResponse(created, {
-        headerPrefix: '✅ <b>Закладка добавлена в Dropkeep</b>',
+        headerPrefix: bt(
+          lang,
+          '✅ <b>Закладка добавлена в Dropkeep</b>',
+          '✅ <b>Bookmark added to Dropkeep</b>'
+        ),
+        lang,
       });
       await sendTelegramMessage(token, chatId, detail.text, { inlineKeyboard: detail.keyboard });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Не удалось сохранить ссылку';
+      const msg = err instanceof Error ? err.message : bt(lang, 'Не удалось сохранить ссылку', 'Failed to save link');
       await sendTelegramMessage(token, chatId, `❌ ${escapeHtml(msg)}`);
     }
     return true;
@@ -1009,7 +1216,7 @@ async function handleSaveUrlsMessage(
   const results: string[] = [];
   for (const u of urls) {
     try {
-      const created = await createBookmarkFromUrlInput(u, { tags, note: '' });
+      const created = await createBookmarkFromUrlInput(u, { tags, note: '', lang });
       const label = escapeHtml(truncateText(created.title, 70));
       results.push(
         isHttpUrl(created.url)
@@ -1017,13 +1224,17 @@ async function handleSaveUrlsMessage(
           : `• <b>${label}</b>`
       );
     } catch {
-      results.push(`• ❌ Не удалось сохранить: ${escapeHtml(u)}`);
+      results.push(`• ❌ ${bt(lang, 'Не удалось сохранить', 'Failed to save')}: ${escapeHtml(u)}`);
     }
   }
   await sendTelegramMessage(
     token,
     chatId,
-    `✅ <b>Обработано ссылок (${results.length}):</b>\n\n${results.join('\n')}`
+    `${bt(
+      lang,
+      `✅ <b>Обработано ссылок (${results.length}):</b>`,
+      `✅ <b>Processed links (${results.length}):</b>`
+    )}\n\n${results.join('\n')}`
   );
   return true;
 }
@@ -1031,11 +1242,16 @@ async function handleSaveUrlsMessage(
 async function handleShowCollections(
   token: string,
   chatId: number,
+  lang: BotLang,
   editMessageId?: number
 ): Promise<void> {
   const cols = listCollections();
   if (cols.length === 0) {
-    const text = '📁 <b>Коллекции</b>\n\nУ вас пока нет коллекций.';
+    const text = bt(
+      lang,
+      '📁 <b>Коллекции</b>\n\nУ вас пока нет коллекций.',
+      '📁 <b>Collections</b>\n\nYou have no collections yet.'
+    );
     if (editMessageId) {
       await editTelegramMessage(token, chatId, editMessageId, text);
     } else {
@@ -1055,7 +1271,11 @@ async function handleShowCollections(
     keyboard.push(row);
   }
 
-  const text = `📁 <b>Коллекции (${cols.length})</b>\n\nВыберите папку для просмотра закладок:`;
+  const text = bt(
+    lang,
+    `📁 <b>Коллекции (${cols.length})</b>\n\nВыберите папку для просмотра закладок:`,
+    `📁 <b>Collections (${cols.length})</b>\n\nChoose a folder to browse bookmarks:`
+  );
   if (editMessageId) {
     await editTelegramMessage(token, chatId, editMessageId, text, keyboard);
   } else {
@@ -1063,10 +1283,19 @@ async function handleShowCollections(
   }
 }
 
-async function handleShowTags(token: string, chatId: number, editMessageId?: number): Promise<void> {
+async function handleShowTags(
+  token: string,
+  chatId: number,
+  lang: BotLang,
+  editMessageId?: number
+): Promise<void> {
   const tags = listTags();
   if (tags.length === 0) {
-    const text = '🏷 <b>Теги</b>\n\nТеги пока не добавлены.';
+    const text = bt(
+      lang,
+      '🏷 <b>Теги</b>\n\nТеги пока не добавлены.',
+      '🏷 <b>Tags</b>\n\nNo tags yet.'
+    );
     if (editMessageId) {
       await editTelegramMessage(token, chatId, editMessageId, text);
     } else {
@@ -1088,7 +1317,11 @@ async function handleShowTags(token: string, chatId: number, editMessageId?: num
     keyboard.push(row);
   }
 
-  const text = `🏷 <b>Популярные теги</b>\n\nВыберите тег, чтобы открыть подходящие закладки:`;
+  const text = bt(
+    lang,
+    '🏷 <b>Популярные теги</b>\n\nВыберите тег, чтобы открыть подходящие закладки:',
+    '🏷 <b>Popular tags</b>\n\nChoose a tag to view matching bookmarks:'
+  );
   if (editMessageId) {
     await editTelegramMessage(token, chatId, editMessageId, text, keyboard);
   } else {
@@ -1096,21 +1329,36 @@ async function handleShowTags(token: string, chatId: number, editMessageId?: num
   }
 }
 
-async function handleShowStats(token: string, chatId: number): Promise<void> {
+async function handleShowStats(token: string, chatId: number, lang: BotLang): Promise<void> {
   const stats = getSmartStats();
   const cols = listCollections();
-  const text = [
-    '📊 <b>Библиотека Dropkeep</b>',
-    '',
-    `📚 Всего активных: <b>${stats.all}</b>`,
-    `⭐ Избранных: <b>${stats.favorites}</b>`,
-    `📥 Несортированных: <b>${stats.unsorted}</b>`,
-    `📁 Коллекций: <b>${cols.length}</b>`,
-    `📝 Заметок: <b>${stats.notes}</b> · ✅ Задач: <b>${stats.todos}</b>`,
-    `💾 Офлайн-копий: <b>${stats.offline}</b>`,
-    stats.github > 0 ? `🐙 GitHub-репозиториев: <b>${stats.github}</b>` : '',
-    stats.trash > 0 ? `🗑 В корзине: <b>${stats.trash}</b>` : '',
-  ]
+  const text = (
+    lang === 'en'
+      ? [
+          '📊 <b>Dropkeep Library</b>',
+          '',
+          `📚 Active total: <b>${stats.all}</b>`,
+          `⭐ Favorites: <b>${stats.favorites}</b>`,
+          `📥 Unsorted: <b>${stats.unsorted}</b>`,
+          `📁 Collections: <b>${cols.length}</b>`,
+          `📝 Notes: <b>${stats.notes}</b> · ✅ To-dos: <b>${stats.todos}</b>`,
+          `💾 Offline copies: <b>${stats.offline}</b>`,
+          stats.github > 0 ? `🐙 GitHub repos: <b>${stats.github}</b>` : '',
+          stats.trash > 0 ? `🗑 In Trash: <b>${stats.trash}</b>` : '',
+        ]
+      : [
+          '📊 <b>Библиотека Dropkeep</b>',
+          '',
+          `📚 Всего активных: <b>${stats.all}</b>`,
+          `⭐ Избранных: <b>${stats.favorites}</b>`,
+          `📥 Несортированных: <b>${stats.unsorted}</b>`,
+          `📁 Коллекций: <b>${cols.length}</b>`,
+          `📝 Заметок: <b>${stats.notes}</b> · ✅ Задач: <b>${stats.todos}</b>`,
+          `💾 Офлайн-копий: <b>${stats.offline}</b>`,
+          stats.github > 0 ? `🐙 GitHub-репозиториев: <b>${stats.github}</b>` : '',
+          stats.trash > 0 ? `🗑 В корзине: <b>${stats.trash}</b>` : '',
+        ]
+  )
     .filter(Boolean)
     .join('\n');
   await sendTelegramMessage(token, chatId, text);
@@ -1119,6 +1367,7 @@ async function handleShowStats(token: string, chatId: number): Promise<void> {
 async function handleIncomingMessage(token: string, msg: TelegramMessage): Promise<void> {
   const chatId = msg.chat.id;
   const userId = msg.from?.id;
+  const lang = getTelegramUserLang(userId, chatId, msg.from?.language_code);
   const rawText = (msg.text ?? msg.caption ?? '').trim();
   const entities = msg.text ? msg.entities : msg.caption_entities;
 
@@ -1131,22 +1380,36 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
       await sendTelegramMessage(
         token,
         chatId,
-        [
-          '✅ <b>Telegram успешно привязан к Dropkeep!</b>',
-          '',
-          'Теперь вы можете:',
-          '• Отправлять ссылки (можно с <code>#тегами</code> и комментарием) — я сохраню их с превью и описанием.',
-          '• Отправлять обычный текст или <code>/note Текст</code> — сохраню как заметку.',
-          '• Просматривать и искать закладки кнопками меню ниже.',
-        ].join('\n'),
-        { replyKeyboard: true }
+        (lang === 'en'
+          ? [
+              '✅ <b>Telegram linked to Dropkeep!</b>',
+              '',
+              'Now you can:',
+              '• Send links (with optional <code>#tags</code> and a note) — I will save them with cover & description.',
+              '• Send plain text or <code>/note Text</code> to save a note.',
+              '• Browse and search bookmarks using the menu buttons below.',
+            ]
+          : [
+              '✅ <b>Telegram успешно привязан к Dropkeep!</b>',
+              '',
+              'Теперь вы можете:',
+              '• Отправлять ссылки (можно с <code>#тегами</code> и комментарием) — я сохраню их с превью и описанием.',
+              '• Отправлять обычный текст или <code>/note Текст</code> — сохраню как заметку.',
+              '• Просматривать и искать закладки кнопками меню ниже.',
+            ]
+        ).join('\n'),
+        { replyKeyboard: true, lang }
       );
       return;
     }
     await sendTelegramMessage(
       token,
       chatId,
-      '❌ Неверный или просроченный код привязки. Сгенерируйте новый код в настройках Dropkeep.'
+      bt(
+        lang,
+        '❌ Неверный или просроченный код привязки. Сгенерируйте новый код в настройках Dropkeep.',
+        '❌ Invalid or expired pairing code. Generate a new code in Dropkeep settings.'
+      )
     );
     return;
   }
@@ -1157,40 +1420,56 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
       await sendTelegramMessage(
         token,
         chatId,
-        [
-          '🔒 <b>Доступ к этому Dropkeep ограничен.</b>',
-          '',
-          `Ваш Telegram ID: <code>${escapeHtml(String(displayId))}</code>`,
-          '',
-          'Добавьте этот ID в <b>Настройки → Инструменты → Telegram-бот</b> или введите команду <code>/pair КОД</code> с одноразовым кодом из настроек.',
-        ].join('\n')
+        (lang === 'en'
+          ? [
+              '🔒 <b>Access to this Dropkeep instance is restricted.</b>',
+              '',
+              `Your Telegram ID: <code>${escapeHtml(String(displayId))}</code>`,
+              '',
+              'Add this ID in <b>Settings → Tools → Telegram bot</b> or run <code>/pair CODE</code> with a one-time code from Settings.',
+            ]
+          : [
+              '🔒 <b>Доступ к этому Dropkeep ограничен.</b>',
+              '',
+              `Ваш Telegram ID: <code>${escapeHtml(String(displayId))}</code>`,
+              '',
+              'Добавьте этот ID в <b>Настройки → Инструменты → Telegram-бот</b> или введите команду <code>/pair КОД</code> с одноразовым кодом из настроек.',
+            ]
+        ).join('\n')
       );
     }
     return;
   }
 
-  // Support Telegram deep-link start parameter /start view_<uuid>
+  // /lang [ru|en] command — works for authorized users to switch language anytime
+  const langCmdMatch = rawText.match(/^\/lang(?:@[a-zA-Z0-9_]+)?(?:\s+([a-zA-Z_-]+))?$/i);
+  if (langCmdMatch) {
+    const requested = normalizeBotLang(langCmdMatch[1]);
+    if (requested) {
+      setTelegramUserLang(requested, userId, chatId);
+      await sendTelegramMessage(
+        token,
+        chatId,
+        bt(
+          requested,
+          '✅ Язык бота переключён на <b>Русский</b>.',
+          '✅ Bot language switched to <b>English</b>.'
+        ),
+        { replyKeyboard: true, lang: requested }
+      );
+    } else {
+      const picker = buildLanguagePickerResponse(lang);
+      await sendTelegramMessage(token, chatId, picker.text, { inlineKeyboard: picker.keyboard });
+    }
+    return;
+  }
+
+  // /start and /help
   if (/^\/start(?:@[a-zA-Z0-9_]+)?$/i.test(rawText) || /^\/help(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
-    await sendTelegramMessage(
-      token,
-      chatId,
-      [
-        '👋 <b>Dropkeep на связи!</b>',
-        '',
-        '<b>Как добавить закладку:</b>',
-        '• Просто отправьте или перешлите ссылку — можно добавить <code>#теги</code> и заметку в этом же сообщении.',
-        '• Отправьте обычный текст или <code>/note Текст</code>, чтобы создать заметку.',
-        '',
-        '<b>Как смотреть и искать:</b>',
-        '• /list — последние закладки',
-        '• /fav — избранное',
-        '• /search &lt;запрос&gt; — поиск (поддерживаются <code>#теги</code>, <code>domain:</code>, <code>is:youtube</code>, <code>is:github</code>)',
-        '• /collections — папки и коллекции',
-        '• /tags — теги',
-        '• /stats — статистика библиотеки',
-      ].join('\n'),
-      { replyKeyboard: true }
-    );
+    await sendTelegramMessage(token, chatId, buildHelpText(lang), {
+      replyKeyboard: true,
+      lang,
+    });
     return;
   }
 
@@ -1198,54 +1477,83 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
     await sendTelegramMessage(
       token,
       chatId,
-      `Ваш Telegram ID: <code>${escapeHtml(String(userId ?? chatId))}</code>`
+      `${bt(lang, 'Ваш Telegram ID:', 'Your Telegram ID:')} <code>${escapeHtml(String(userId ?? chatId))}</code>`
     );
     return;
   }
 
-  // Handle menu buttons & slash commands
-  if (rawText === '📚 Последние' || /^\/list(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+  // Handle menu buttons & slash commands (accept both RU and EN keyboard labels)
+  if (
+    rawText === '📚 Последние' ||
+    rawText === '📚 Recent' ||
+    /^\/list(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)
+  ) {
     awaitingSearchByChat.delete(chatId);
     const ctx: ListContext = { kind: 'recent', page: 0 };
     setBoundedMap(lastListContextByChat, chatId, ctx);
-    const res = buildBookmarkListResponse(ctx);
+    const res = buildBookmarkListResponse(ctx, lang);
     await sendTelegramMessage(token, chatId, res.text, { inlineKeyboard: res.keyboard });
     return;
   }
 
-  if (rawText === '⭐ Избранное' || /^\/fav(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+  if (
+    rawText === '⭐ Избранное' ||
+    rawText === '⭐ Favorites' ||
+    /^\/fav(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)
+  ) {
     awaitingSearchByChat.delete(chatId);
     const ctx: ListContext = { kind: 'fav', page: 0 };
     setBoundedMap(lastListContextByChat, chatId, ctx);
-    const res = buildBookmarkListResponse(ctx);
+    const res = buildBookmarkListResponse(ctx, lang);
     await sendTelegramMessage(token, chatId, res.text, { inlineKeyboard: res.keyboard });
     return;
   }
 
-  if (rawText === '📁 Коллекции' || /^\/collections(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+  if (
+    rawText === '📁 Коллекции' ||
+    rawText === '📁 Collections' ||
+    /^\/collections(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)
+  ) {
     awaitingSearchByChat.delete(chatId);
-    await handleShowCollections(token, chatId);
+    await handleShowCollections(token, chatId, lang);
     return;
   }
 
-  if (rawText === '🏷 Теги' || /^\/tags(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+  if (
+    rawText === '🏷 Теги' ||
+    rawText === '🏷 Tags' ||
+    /^\/tags(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)
+  ) {
     awaitingSearchByChat.delete(chatId);
-    await handleShowTags(token, chatId);
+    await handleShowTags(token, chatId, lang);
     return;
   }
 
-  if (rawText === '📊 Статистика' || /^\/stats(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+  if (
+    rawText === '📊 Статистика' ||
+    rawText === '📊 Stats' ||
+    /^\/stats(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)
+  ) {
     awaitingSearchByChat.delete(chatId);
-    await handleShowStats(token, chatId);
+    await handleShowStats(token, chatId, lang);
     return;
   }
 
-  if (rawText === '🔍 Поиск' || /^\/search(?:@[a-zA-Z0-9_]+)?$/i.test(rawText) || /^\/s(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+  if (
+    rawText === '🔍 Поиск' ||
+    rawText === '🔍 Search' ||
+    /^\/search(?:@[a-zA-Z0-9_]+)?$/i.test(rawText) ||
+    /^\/s(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)
+  ) {
     setBoundedMap(awaitingSearchByChat, chatId, Date.now());
     await sendTelegramMessage(
       token,
       chatId,
-      '🔍 Отправьте поисковый запрос (слово, <code>#тег</code>, <code>domain:github.com</code> или <code>is:youtube</code>):'
+      bt(
+        lang,
+        '🔍 Отправьте поисковый запрос (слово, <code>#тег</code>, <code>domain:github.com</code> или <code>is:youtube</code>):',
+        '🔍 Send a search query (keyword, <code>#tag</code>, <code>domain:github.com</code>, or <code>is:youtube</code>):'
+      )
     );
     return;
   }
@@ -1255,12 +1563,12 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
     awaitingSearchByChat.delete(chatId);
     const ctx: ListContext = { kind: 'search', query: searchWithArg[1].trim(), page: 0 };
     setBoundedMap(lastListContextByChat, chatId, ctx);
-    const res = buildBookmarkListResponse(ctx);
+    const res = buildBookmarkListResponse(ctx, lang);
     await sendTelegramMessage(token, chatId, res.text, { inlineKeyboard: res.keyboard });
     return;
   }
 
-  // If user clicked "🔍 Поиск" recently and sent a non-URL text query
+  // If user clicked "🔍 Поиск" / "🔍 Search" recently and sent a non-URL text query
   const searchPromptAt = awaitingSearchByChat.get(chatId);
   if (searchPromptAt && Date.now() - searchPromptAt < 3 * 60 * 1000 && !rawText.startsWith('/')) {
     const { urls } = extractUrlsAndMetaFromText(rawText, entities);
@@ -1268,7 +1576,7 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
       awaitingSearchByChat.delete(chatId);
       const ctx: ListContext = { kind: 'search', query: rawText, page: 0 };
       setBoundedMap(lastListContextByChat, chatId, ctx);
-      const res = buildBookmarkListResponse(ctx);
+      const res = buildBookmarkListResponse(ctx, lang);
       await sendTelegramMessage(token, chatId, res.text, { inlineKeyboard: res.keyboard });
       return;
     }
@@ -1283,13 +1591,17 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
       await sendTelegramMessage(
         token,
         chatId,
-        '📝 Укажите текст заметки после команды, например:\n<code>/note Идея для проекта #идеи</code>'
+        bt(
+          lang,
+          '📝 Укажите текст заметки после команды, например:\n<code>/note Идея для проекта #идеи</code>',
+          '📝 Provide note text after the command, e.g.:\n<code>/note Project idea #ideas</code>'
+        )
       );
       return;
     }
     const { tags, note } = extractUrlsAndMetaFromText(noteRaw);
     const finalNote = note || noteRaw;
-    const firstLine = finalNote.split(/\r?\n/)[0]?.trim() || 'Заметка из Telegram';
+    const firstLine = finalNote.split(/\r?\n/)[0]?.trim() || bt(lang, 'Заметка из Telegram', 'Telegram note');
     const created = createBookmark({
       type: 'note',
       title: firstLine.slice(0, 80),
@@ -1297,21 +1609,30 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
       tags,
     });
     const detail = buildBookmarkDetailResponse(created, {
-      headerPrefix: '📝 <b>Заметка сохранена в Dropkeep</b>',
+      headerPrefix: bt(
+        lang,
+        '📝 <b>Заметка сохранена в Dropkeep</b>',
+        '📝 <b>Note saved to Dropkeep</b>'
+      ),
+      lang,
     });
     await sendTelegramMessage(token, chatId, detail.text, { inlineKeyboard: detail.keyboard });
     return;
   }
 
   // Save URLs (both /add <url> and direct URL messages / forwards)
-  const handledUrls = await handleSaveUrlsMessage(token, chatId, rawText, entities);
+  const handledUrls = await handleSaveUrlsMessage(token, chatId, rawText, lang, entities);
   if (handledUrls) return;
 
   if (rawText.startsWith('/')) {
     await sendTelegramMessage(
       token,
       chatId,
-      'Неизвестная команда. Нажмите /help, чтобы увидеть список команд.'
+      bt(
+        lang,
+        'Неизвестная команда. Нажмите /help, чтобы увидеть список команд.',
+        'Unknown command. Tap /help to see the list of commands.'
+      )
     );
     return;
   }
@@ -1319,7 +1640,7 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
   // Fallback: plain text message -> save as a note
   const { tags, note } = extractUrlsAndMetaFromText(rawText);
   const finalNote = note || rawText;
-  const firstLine = finalNote.split(/\r?\n/)[0]?.trim() || 'Заметка из Telegram';
+  const firstLine = finalNote.split(/\r?\n/)[0]?.trim() || bt(lang, 'Заметка из Telegram', 'Telegram note');
   const created = createBookmark({
     type: 'note',
     title: firstLine.slice(0, 80),
@@ -1327,7 +1648,12 @@ async function handleIncomingMessage(token: string, msg: TelegramMessage): Promi
     tags,
   });
   const detail = buildBookmarkDetailResponse(created, {
-    headerPrefix: '📝 <b>Сохранено как заметка</b>',
+    headerPrefix: bt(
+      lang,
+      '📝 <b>Сохранено как заметка</b>',
+      '📝 <b>Saved as a note</b>'
+    ),
+    lang,
   });
   await sendTelegramMessage(token, chatId, detail.text, { inlineKeyboard: detail.keyboard });
 }
@@ -1337,6 +1663,7 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
   const msg = cq.message;
   const chatId = msg?.chat.id;
   const userId = cq.from.id;
+  const lang = getTelegramUserLang(userId, chatId, cq.from.language_code);
 
   const answer = (text?: string, showAlert = false) =>
     callTelegramApi(token, 'answerCallbackQuery', {
@@ -1346,7 +1673,7 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     }).catch(() => {});
 
   if (!isAuthorizedUser(userId, chatId)) {
-    await answer('Нет доступа к этому Dropkeep', true);
+    await answer(bt(lang, 'Нет доступа к этому Dropkeep', 'No access to this Dropkeep'), true);
     return;
   }
 
@@ -1357,6 +1684,36 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
 
   if (!msg || chatId === undefined) {
     await answer();
+    return;
+  }
+
+  // Switch bot language: lang:ru | lang:en
+  if (data.startsWith('lang:')) {
+    const requested = normalizeBotLang(data.slice(5));
+    if (!requested) {
+      await answer();
+      return;
+    }
+    setTelegramUserLang(requested, userId, chatId);
+    const picker = buildLanguagePickerResponse(requested);
+    await editTelegramMessage(token, chatId, msg.message_id, picker.text, picker.keyboard);
+    await answer(
+      bt(
+        requested,
+        'Язык переключён на Русский',
+        'Language switched to English'
+      )
+    );
+    await sendTelegramMessage(
+      token,
+      chatId,
+      bt(
+        requested,
+        '✅ Меню обновлено (<b>Русский</b>).',
+        '✅ Menu updated (<b>English</b>).'
+      ),
+      { replyKeyboard: true, lang: requested }
+    );
     return;
   }
 
@@ -1392,14 +1749,20 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     } else if (kindCode === 's') {
       const q = searchQueryCache.get(`sq:${parts[2] || ''}`);
       if (!q) {
-        await answer('Поисковый запрос устарел — отправьте /search заново', true);
+        await answer(
+          bt(lang, 'Поисковый запрос устарел — отправьте /search заново', 'Search session expired — run /search again'),
+          true
+        );
         return;
       }
       ctx = { kind: 'search', query: q, page: Number.parseInt(parts[3] || '0', 10) || 0 };
     } else if (kindCode === 't') {
       const tag = tagNameCache.get(`tg:${parts[2] || ''}`);
       if (!tag) {
-        await answer('Фильтр устарел — выберите тег из /tags заново', true);
+        await answer(
+          bt(lang, 'Фильтр устарел — выберите тег из /tags заново', 'Filter expired — pick a tag from /tags again'),
+          true
+        );
         return;
       }
       ctx = { kind: 'tag', tag, page: Number.parseInt(parts[3] || '0', 10) || 0 };
@@ -1407,7 +1770,7 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
       ctx = { kind: 'recent', page: Number.parseInt(parts[2] || '0', 10) || 0 };
     }
     setBoundedMap(lastListContextByChat, chatId, ctx);
-    const res = buildBookmarkListResponse(ctx);
+    const res = buildBookmarkListResponse(ctx, lang);
     await editTelegramMessage(token, chatId, msg.message_id, res.text, res.keyboard);
     await answer();
     return;
@@ -1417,10 +1780,10 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
   if (data.startsWith('v:')) {
     const bm = getBookmarkById(data.slice(2));
     if (!bm) {
-      await answer('Закладка не найдена', true);
+      await answer(bt(lang, 'Закладка не найдена', 'Bookmark not found'), true);
       return;
     }
-    const detail = buildBookmarkDetailResponse(bm, { backCallback: getBackCallback() });
+    const detail = buildBookmarkDetailResponse(bm, { backCallback: getBackCallback(), lang });
     await editTelegramMessage(token, chatId, msg.message_id, detail.text, detail.keyboard);
     await answer();
     return;
@@ -1431,14 +1794,18 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     const id = data.slice(2);
     const bm = getBookmarkById(id);
     if (!bm) {
-      await answer('Закладка не найдена', true);
+      await answer(bt(lang, 'Закладка не найдена', 'Bookmark not found'), true);
       return;
     }
     const updated = updateBookmark(id, { is_favorite: !bm.is_favorite });
     if (updated) {
-      const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback() });
+      const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback(), lang });
       await editTelegramMessage(token, chatId, msg.message_id, detail.text, detail.keyboard);
-      await answer(updated.is_favorite ? 'Добавлено в избранное ⭐' : 'Убрано из избранного');
+      await answer(
+        updated.is_favorite
+          ? bt(lang, 'Добавлено в избранное ⭐', 'Added to Favorites ⭐')
+          : bt(lang, 'Убрано из избранного', 'Removed from Favorites')
+      );
     } else {
       await answer();
     }
@@ -1450,12 +1817,12 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     const id = data.slice(3);
     const updated = updateBookmark(id, { is_trashed: true });
     if (!updated) {
-      await answer('Закладка не найдена', true);
+      await answer(bt(lang, 'Закладка не найдена', 'Bookmark not found'), true);
       return;
     }
-    const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback() });
+    const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback(), lang });
     await editTelegramMessage(token, chatId, msg.message_id, detail.text, detail.keyboard);
-    await answer('Перемещено в корзину');
+    await answer(bt(lang, 'Перемещено в корзину', 'Moved to Trash'));
     return;
   }
 
@@ -1464,12 +1831,12 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     const id = data.slice(3);
     const updated = updateBookmark(id, { is_trashed: false });
     if (!updated) {
-      await answer('Закладка не найдена', true);
+      await answer(bt(lang, 'Закладка не найдена', 'Bookmark not found'), true);
       return;
     }
-    const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback() });
+    const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback(), lang });
     await editTelegramMessage(token, chatId, msg.message_id, detail.text, detail.keyboard);
-    await answer('Восстановлено из корзины');
+    await answer(bt(lang, 'Восстановлено из корзины', 'Restored from Trash'));
     return;
   }
 
@@ -1478,7 +1845,7 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     const id = data.slice(3);
     const bm = getBookmarkById(id);
     if (!bm) {
-      await answer('Закладка не найдена', true);
+      await answer(bt(lang, 'Закладка не найдена', 'Bookmark not found'), true);
       return;
     }
     const cols = listCollections();
@@ -1487,7 +1854,12 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     setBoundedMap(pendingDuplicateUrlCache, `bm:${bmKey}`, { url: id, tags: [], note: '' });
 
     const keyboard: InlineButton[][] = [
-      [{ text: '📥 Несортированные (без папки)', callback_data: `mv:${bmKey}:none` }],
+      [
+        {
+          text: bt(lang, '📥 Несортированные (без папки)', '📥 Unsorted (no folder)'),
+          callback_data: `mv:${bmKey}:none`,
+        },
+      ],
     ];
     const topCols = cols.slice(0, 18);
     for (let i = 0; i < topCols.length; i += 2) {
@@ -1500,13 +1872,13 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
       });
       keyboard.push(row);
     }
-    keyboard.push([{ text: '⬅️ Отмена', callback_data: `v:${bm.id}` }]);
+    keyboard.push([{ text: bt(lang, '⬅️ Отмена', '⬅️ Cancel'), callback_data: `v:${bm.id}` }]);
 
     await editTelegramMessage(
       token,
       chatId,
       msg.message_id,
-      `📁 <b>Выберите папку для закладки:</b>\n\n<i>${escapeHtml(truncateText(bm.title, 100))}</i>`,
+      `📁 <b>${bt(lang, 'Выберите папку для закладки:', 'Choose a folder for this bookmark:')}</b>\n\n<i>${escapeHtml(truncateText(bm.title, 100))}</i>`,
       keyboard
     );
     await answer();
@@ -1518,7 +1890,7 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     const [, bmKey, target] = data.split(':');
     const rec = pendingDuplicateUrlCache.get(`bm:${bmKey}`);
     if (!rec) {
-      await answer('Сессия выбора папки устарела', true);
+      await answer(bt(lang, 'Сессия выбора папки устарела', 'Folder selection session expired'), true);
       return;
     }
     let nextCollectionId: string | null = null;
@@ -1526,19 +1898,23 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
       const idx = Number.parseInt(target || '-1', 10);
       const cols = listCollections();
       if (!Number.isFinite(idx) || idx < 0 || idx >= cols.length) {
-        await answer('Папка не найдена', true);
+        await answer(bt(lang, 'Папка не найдена', 'Folder not found'), true);
         return;
       }
       nextCollectionId = cols[idx].id;
     }
     const updated = updateBookmark(rec.url, { collection_id: nextCollectionId });
     if (!updated) {
-      await answer('Закладка не найдена', true);
+      await answer(bt(lang, 'Закладка не найдена', 'Bookmark not found'), true);
       return;
     }
-    const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback() });
+    const detail = buildBookmarkDetailResponse(updated, { backCallback: getBackCallback(), lang });
     await editTelegramMessage(token, chatId, msg.message_id, detail.text, detail.keyboard);
-    await answer(nextCollectionId ? 'Перенесено в папку 📁' : 'Перенесено в «Несортированные»');
+    await answer(
+      nextCollectionId
+        ? bt(lang, 'Перенесено в папку 📁', 'Moved to folder 📁')
+        : bt(lang, 'Перенесено в «Несортированные»', 'Moved to "Unsorted"')
+    );
     return;
   }
 
@@ -1547,29 +1923,38 @@ async function handleCallbackQuery(token: string, cq: TelegramCallbackQuery): Pr
     const key = data.slice(4);
     const rec = pendingDuplicateUrlCache.get(key);
     if (!rec) {
-      await answer('Ссылка устарела — отправьте её снова', true);
+      await answer(bt(lang, 'Ссылка устарела — отправьте её снова', 'Link expired — send it again'), true);
       return;
     }
     pendingDuplicateUrlCache.delete(key);
-    await answer('Сохраняю копию...');
+    await answer(bt(lang, 'Сохраняю копию...', 'Saving copy...'));
     try {
-      const created = await createBookmarkFromUrlInput(rec.url, { tags: rec.tags, note: rec.note });
+      const created = await createBookmarkFromUrlInput(rec.url, {
+        tags: rec.tags,
+        note: rec.note,
+        lang,
+      });
       const detail = buildBookmarkDetailResponse(created, {
-        headerPrefix: '✅ <b>Копия закладки сохранена</b>',
+        headerPrefix: bt(
+          lang,
+          '✅ <b>Копия закладки сохранена</b>',
+          '✅ <b>Bookmark copy saved</b>'
+        ),
+        lang,
       });
       await sendTelegramMessage(token, chatId, detail.text, { inlineKeyboard: detail.keyboard });
     } catch (err) {
       await sendTelegramMessage(
         token,
         chatId,
-        `❌ ${escapeHtml(err instanceof Error ? err.message : 'Ошибка сохранения')}`
+        `❌ ${escapeHtml(err instanceof Error ? err.message : bt(lang, 'Ошибка сохранения', 'Save error'))}`
       );
     }
     return;
   }
 
   if (data === 'cols') {
-    await handleShowCollections(token, chatId, msg.message_id);
+    await handleShowCollections(token, chatId, lang, msg.message_id);
     await answer();
     return;
   }
@@ -1620,18 +2005,41 @@ async function handleInlineQuery(token: string, iq: TelegramInlineQuery): Promis
   }).catch(() => {});
 }
 
+const BOT_COMMANDS_RU = [
+  { command: 'list', description: 'Последние закладки' },
+  { command: 'fav', description: 'Избранные закладки' },
+  { command: 'search', description: 'Поиск по закладкам' },
+  { command: 'collections', description: 'Коллекции (папки)' },
+  { command: 'tags', description: 'Популярные теги' },
+  { command: 'note', description: 'Добавить заметку' },
+  { command: 'stats', description: 'Статистика библиотеки' },
+  { command: 'lang', description: 'Сменить язык (RU / EN)' },
+  { command: 'help', description: 'Справка по командам' },
+];
+
+const BOT_COMMANDS_EN = [
+  { command: 'list', description: 'Recent bookmarks' },
+  { command: 'fav', description: 'Favorite bookmarks' },
+  { command: 'search', description: 'Search bookmarks' },
+  { command: 'collections', description: 'Collections (folders)' },
+  { command: 'tags', description: 'Popular tags' },
+  { command: 'note', description: 'Create a note' },
+  { command: 'stats', description: 'Library statistics' },
+  { command: 'lang', description: 'Switch language (RU / EN)' },
+  { command: 'help', description: 'Command help' },
+];
+
 async function syncBotCommands(token: string): Promise<void> {
   await callTelegramApi(token, 'setMyCommands', {
-    commands: [
-      { command: 'list', description: 'Последние закладки' },
-      { command: 'fav', description: 'Избранные закладки' },
-      { command: 'search', description: 'Поиск по закладкам' },
-      { command: 'collections', description: 'Коллекции (папки)' },
-      { command: 'tags', description: 'Популярные теги' },
-      { command: 'note', description: 'Добавить заметку' },
-      { command: 'stats', description: 'Статистика библиотеки' },
-      { command: 'help', description: 'Справка по командам' },
-    ],
+    commands: BOT_COMMANDS_EN,
+  }).catch(() => {});
+  await callTelegramApi(token, 'setMyCommands', {
+    commands: BOT_COMMANDS_EN,
+    language_code: 'en',
+  }).catch(() => {});
+  await callTelegramApi(token, 'setMyCommands', {
+    commands: BOT_COMMANDS_RU,
+    language_code: 'ru',
   }).catch(() => {});
 }
 

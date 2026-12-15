@@ -12,9 +12,10 @@ import { usePersistedPanelWidth } from './components/PanelResizeHandle';
 import { PdfViewerModal } from './components/PdfViewerModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
-import { SORT_LABELS, TopBar } from './components/TopBar';
+import { getSortLabel, SORT_LABELS, TopBar } from './components/TopBar';
 import { ViewSettingsMenu } from './components/ViewSettingsMenu';
 import { YouTubeModal } from './components/YouTubeModal';
+import { type Lang, useI18n } from './i18n';
 import type {
   AppPreferences,
   AuthStatus,
@@ -94,6 +95,29 @@ const FILTER_TITLES: Record<SmartFilter, string> = {
   broken: 'Сломанные ссылки',
   local_blocked: 'Доступны извне (блок локально)',
 };
+
+const FILTER_TITLES_EN: Record<SmartFilter, string> = {
+  '': '',
+  note: 'Notes',
+  todo: 'To-do lists',
+  article: 'Articles',
+  video: 'Videos',
+  youtube: 'YouTube videos',
+  github: 'GitHub',
+  image: 'Images',
+  link: 'Links',
+  document: 'Documents',
+  highlights: 'Notes & Highlights',
+  offline: 'Offline copies',
+  untagged: 'Untagged',
+  duplicates: 'Duplicates',
+  broken: 'Broken links',
+  local_blocked: 'Available externally (blocked locally)',
+};
+
+function getFilterTitle(filter: SmartFilter, lang: Lang): string {
+  return lang === 'en' ? FILTER_TITLES_EN[filter] : FILTER_TITLES[filter];
+}
 
 const VALID_NAV_SCOPES: NavScope[] = ['all', 'unsorted', 'favorites', 'trash', 'collection'];
 
@@ -273,6 +297,7 @@ function readBookmarkletDraftFromUrl(): BookmarkDraft | null {
 }
 
 export default function App() {
+  const { lang, tr } = useI18n();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
   const darkMode = preferences.theme === 'dark';
@@ -618,13 +643,13 @@ export default function App() {
         });
       } catch (err) {
         setSmartSearchError(
-          err instanceof Error ? err.message : 'Не удалось выполнить умный поиск с ИИ'
+          err instanceof Error ? err.message : tr('Не удалось выполнить умный поиск с ИИ', 'Failed to run AI smart search')
         );
       } finally {
         setSmartSearchLoading(false);
       }
     },
-    [aiConfigured, search, scope, activeCollectionId, activeFilter, activeTag]
+    [aiConfigured, search, scope, activeCollectionId, activeFilter, activeTag, tr]
   );
 
   const handleSearchChange = (val: string) => {
@@ -811,11 +836,11 @@ export default function App() {
       });
       setGithubSyncStatus(data.syncStatus);
     } catch {
-      showToast('Не удалось загрузить ещё релизы');
+      showToast(tr('Не удалось загрузить ещё релизы', 'Failed to load more releases'));
     } finally {
       setGithubFeedLoadingMore(false);
     }
-  }, [githubFeed, githubFeedLoadingMore, githubUnreadOnly, githubReleaseKind, showToast]);
+  }, [githubFeed, githubFeedLoadingMore, githubUnreadOnly, githubReleaseKind, showToast, tr]);
 
   const loadGitHubRepoDetails = useCallback(
     async (bm: Bookmark, refresh = false) => {
@@ -831,12 +856,12 @@ export default function App() {
         void loadGitHubFeed({ preserveLoadedCount: true });
         void loadWorkspace();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Не удалось загрузить данные репозитория');
+        showToast(err instanceof Error ? err.message : tr('Не удалось загрузить данные репозитория', 'Failed to load repository details'));
       } finally {
         setGithubRepoLoading(false);
       }
     },
-    [loadGitHubFeed, loadWorkspace, showToast]
+    [loadGitHubFeed, loadWorkspace, showToast, tr]
   );
 
   useEffect(() => {
@@ -856,8 +881,14 @@ export default function App() {
         if (githubSyncStatus.total > 0) {
           showToast(
             githubSyncStatus.newReleases > 0
-              ? `Проверено репозиториев: ${githubSyncStatus.completed}. Новых релизов: ${githubSyncStatus.newReleases}`
-              : `Репозитории проверены (${githubSyncStatus.completed}), новых релизов нет`
+              ? tr(
+                  `Проверено репозиториев: ${githubSyncStatus.completed}. Новых релизов: ${githubSyncStatus.newReleases}`,
+                  `Repositories checked: ${githubSyncStatus.completed}. New releases: ${githubSyncStatus.newReleases}`
+                )
+              : tr(
+                  `Репозитории проверены (${githubSyncStatus.completed}), новых релизов нет`,
+                  `Repositories checked (${githubSyncStatus.completed}), no new releases`
+                )
           );
         }
       }
@@ -884,6 +915,8 @@ export default function App() {
     loadWorkspace,
     selectedGitHubBookmark,
     loadGitHubRepoDetails,
+    showToast,
+    tr,
   ]);
 
   const refreshAll = useCallback(async () => {
@@ -962,10 +995,10 @@ export default function App() {
       } catch {
         setBookmarks((prev) => prev.map((item) => (item.id === bm.id ? bm : item)));
         setActiveBookmark((curr) => (curr?.id === bm.id ? bm : curr));
-        showToast('Не удалось обновить статус задачи');
+        showToast(tr('Не удалось обновить статус задачи', 'Failed to update task status'));
       }
     },
-    [showToast]
+    [showToast, tr]
   );
 
   const handleSaveOfflinePdf = useCallback(
@@ -977,15 +1010,15 @@ export default function App() {
         setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setPdfViewerBookmark((curr) => (curr?.id === bm.id ? updated : curr));
-        showToast('Офлайн-копия сохранена');
+        showToast(tr('Офлайн-копия сохранена', 'Offline copy saved'));
         loadWorkspace();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Не удалось создать офлайн-копию');
+        showToast(err instanceof Error ? err.message : tr('Не удалось создать офлайн-копию', 'Failed to create offline copy'));
       } finally {
         setSavingPdfId(null);
       }
     },
-    [loadWorkspace, showToast]
+    [loadWorkspace, showToast, tr]
   );
 
   const handleDeleteOfflinePdf = useCallback(
@@ -997,15 +1030,15 @@ export default function App() {
         setActiveBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? updated : curr));
         setPdfViewerBookmark((curr) => (curr?.id === bm.id ? null : curr));
-        showToast('Офлайн-копия удалена');
+        showToast(tr('Офлайн-копия удалена', 'Offline copy deleted'));
         loadWorkspace();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Не удалось удалить офлайн-копию');
+        showToast(err instanceof Error ? err.message : tr('Не удалось удалить офлайн-копию', 'Failed to delete offline copy'));
       } finally {
         setSavingPdfId(null);
       }
     },
-    [loadWorkspace, showToast]
+    [loadWorkspace, showToast, tr]
   );
 
   const handleTrashBookmark = useCallback(
@@ -1014,10 +1047,10 @@ export default function App() {
       setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
       setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? null : curr));
       setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
-      showToast('Перемещено в корзину');
+      showToast(tr('Перемещено в корзину', 'Moved to Trash'));
       refreshAll();
     },
-    [refreshAll, showToast]
+    [refreshAll, showToast, tr]
   );
 
   const handleRestoreBookmark = useCallback(
@@ -1026,10 +1059,10 @@ export default function App() {
       setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
       setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? null : curr));
       setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
-      showToast('Закладка восстановлена');
+      showToast(tr('Закладка восстановлена', 'Bookmark restored'));
       refreshAll();
     },
-    [refreshAll, showToast]
+    [refreshAll, showToast, tr]
   );
 
   const handleDeletePermanent = useCallback(
@@ -1039,7 +1072,7 @@ export default function App() {
         setActiveBookmark((curr) => (curr?.id === bm.id ? null : curr));
         setSelectedGitHubBookmark((curr) => (curr?.id === bm.id ? null : curr));
         setYoutubeModalBookmark((curr) => (curr?.id === bm.id ? null : curr));
-        showToast('Закладка удалена');
+        showToast(tr('Закладка удалена', 'Bookmark deleted'));
         await refreshAll();
       };
       if (!preferences.confirmPermanentDelete) {
@@ -1047,64 +1080,69 @@ export default function App() {
         return;
       }
       setConfirmState({
-        title: 'Удалить навсегда?',
-        message: `Закладка «${bm.title}» и её офлайн-копия будут удалены без возможности восстановления.`,
-        confirmLabel: 'Удалить',
+        title: tr('Удалить навсегда?', 'Delete permanently?'),
+        message: tr(
+          `Закладка «${bm.title}» и её офлайн-копия будут удалены без возможности восстановления.`,
+          `Bookmark "${bm.title}" and its offline copy will be permanently deleted.`
+        ),
+        confirmLabel: tr('Удалить', 'Delete'),
         onConfirm: runDelete,
       });
     },
-    [preferences.confirmPermanentDelete, refreshAll, showToast]
+    [preferences.confirmPermanentDelete, refreshAll, showToast, tr]
   );
 
   const handleEmptyTrash = useCallback(() => {
     setConfirmState({
-      title: 'Очистить корзину?',
-      message: 'Все закладки в корзине будут удалены безвозвратно.',
-      confirmLabel: 'Очистить',
+      title: tr('Очистить корзину?', 'Empty Trash?'),
+      message: tr('Все закладки в корзине будут удалены безвозвратно.', 'All bookmarks in Trash will be permanently deleted.'),
+      confirmLabel: tr('Очистить', 'Empty'),
       onConfirm: async () => {
         const res = await api.emptyTrash();
         setActiveBookmark(null);
-        showToast(`Корзина очищена (${res.removed})`);
+        showToast(tr(`Корзина очищена (${res.removed})`, `Trash emptied (${res.removed})`));
         await refreshAll();
       },
     });
-  }, [refreshAll, showToast]);
+  }, [refreshAll, showToast, tr]);
 
   const handleDeleteCollection = useCallback(
     (col: Collection) => {
       setConfirmState({
-        title: `Удалить коллекцию «${col.title}»?`,
-        message:
+        title: tr(`Удалить коллекцию «${col.title}»?`, `Delete collection "${col.title}"?`),
+        message: tr(
           'Закладки внутри коллекции не пропадут — они будут перенесены в раздел «Несортированные».',
-        confirmLabel: 'Удалить коллекцию',
+          'Bookmarks inside the collection will not be lost — they will be moved to "Unsorted".'
+        ),
+        confirmLabel: tr('Удалить коллекцию', 'Delete collection'),
         onConfirm: async () => {
           await api.deleteCollection(col.id);
           if (activeCollectionId === col.id) {
             handleSelectScope('all');
           }
-          showToast('Коллекция удалена');
+          showToast(tr('Коллекция удалена', 'Collection deleted'));
           await refreshAll();
         },
       });
     },
-    [activeCollectionId, handleSelectScope, refreshAll, showToast]
+    [activeCollectionId, handleSelectScope, refreshAll, showToast, tr]
   );
 
   const handleDeleteTag = useCallback(
     (tag: string) => {
       setConfirmState({
-        title: `Удалить тег #${tag}?`,
-        message: 'Тег будет снят со всех закладок, сами закладки сохранятся.',
-        confirmLabel: 'Удалить тег',
+        title: tr(`Удалить тег #${tag}?`, `Delete tag #${tag}?`),
+        message: tr('Тег будет снят со всех закладок, сами закладки сохранятся.', 'The tag will be removed from all bookmarks; the bookmarks themselves will remain.'),
+        confirmLabel: tr('Удалить тег', 'Delete tag'),
         onConfirm: async () => {
           await api.deleteTag(tag);
           setActiveTag((curr) => (curr === tag ? null : curr));
-          showToast(`Тег #${tag} удалён`);
+          showToast(tr(`Тег #${tag} удалён`, `Tag #${tag} deleted`));
           await refreshAll();
         },
       });
     },
-    [refreshAll, showToast]
+    [refreshAll, showToast, tr]
   );
 
   const handleSelectBookmark = useCallback(
@@ -1155,9 +1193,9 @@ export default function App() {
         await loadWorkspace();
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Не удалось запустить проверку релизов');
+      showToast(err instanceof Error ? err.message : tr('Не удалось запустить проверку релизов', 'Failed to start release check'));
     }
-  }, [loadGitHubFeed, loadWorkspace, showToast]);
+  }, [loadGitHubFeed, loadWorkspace, showToast, tr]);
 
   const handleCancelGitHubSync = useCallback(async () => {
     try {
@@ -1186,17 +1224,17 @@ export default function App() {
         if (res.error) {
           showToast(res.error);
         } else if ((res.newReleases || 0) > 0) {
-          showToast(`Найдено новых релизов: ${res.newReleases}`);
+          showToast(tr(`Найдено новых релизов: ${res.newReleases}`, `New releases found: ${res.newReleases}`));
         } else {
-          showToast('Релизы и данные проекта обновлены');
+          showToast(tr('Релизы и данные проекта обновлены', 'Releases and repository details updated'));
         }
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Не удалось обновить репозиторий');
+        showToast(err instanceof Error ? err.message : tr('Не удалось обновить репозиторий', 'Failed to refresh repository'));
       } finally {
         setGithubSingleSyncing(false);
       }
     },
-    [loadGitHubFeed, loadWorkspace, showToast]
+    [loadGitHubFeed, loadWorkspace, showToast, tr]
   );
 
   const handleMarkGitHubReleaseRead = useCallback(
@@ -1244,12 +1282,12 @@ export default function App() {
               : prev
           );
         }
-        showToast('Отмечено прочитанным');
+        showToast(tr('Отмечено прочитанным', 'Marked as read'));
       } catch {
-        showToast('Не удалось обновить статус прочтения');
+        showToast(tr('Не удалось обновить статус прочтения', 'Failed to update read status'));
       }
     },
-    [loadGitHubFeed, loadWorkspace, selectedGitHubBookmark, showToast]
+    [loadGitHubFeed, loadWorkspace, selectedGitHubBookmark, showToast, tr]
   );
 
   const handleEditBookmark = useCallback((bm: Bookmark) => {
@@ -1330,19 +1368,19 @@ export default function App() {
   ) => {
     if (target.trash) {
       await api.deleteBookmark(bookmarkId, false);
-      showToast('Перемещено в корзину');
+      showToast(tr('Перемещено в корзину', 'Moved to Trash'));
     } else if (target.favorite) {
       await api.updateBookmark(bookmarkId, { is_favorite: true });
-      showToast('Добавлено в избранное');
+      showToast(tr('Добавлено в избранное', 'Added to Favorites'));
     } else if (target.collectionId !== undefined) {
       await api.updateBookmark(bookmarkId, { collection_id: target.collectionId, is_trashed: false });
       const colName = target.collectionId
-        ? collections.find((c) => c.id === target.collectionId)?.title || 'коллекцию'
-        : 'Несортированные';
-      showToast(`Перемещено в «${colName}»`);
+        ? collections.find((c) => c.id === target.collectionId)?.title || tr('коллекцию', 'collection')
+        : tr('Несортированные', 'Unsorted');
+      showToast(tr(`Перемещено в «${colName}»`, `Moved to "${colName}"`));
     }
     refreshAll();
-  }, [collections, refreshAll, showToast]);
+  }, [collections, refreshAll, showToast, tr]);
 
   const handleBulkAction = useCallback(async (
     action: 'move' | 'add_tag' | 'favorite' | 'trash' | 'restore' | 'delete',
@@ -1353,7 +1391,7 @@ export default function App() {
       const runBulkDelete = async () => {
         await api.bulkBookmarks({ ids: selectedIds, action: 'delete' });
         setSelectedIds([]);
-        showToast('Выбранные закладки удалены');
+        showToast(tr('Выбранные закладки удалены', 'Selected bookmarks deleted'));
         await refreshAll();
       };
       if (!preferences.confirmPermanentDelete) {
@@ -1361,9 +1399,9 @@ export default function App() {
         return;
       }
       setConfirmState({
-        title: `Удалить выбранные (${selectedIds.length})?`,
-        message: 'Выбранные закладки будут удалены безвозвратно.',
-        confirmLabel: 'Удалить навсегда',
+        title: tr(`Удалить выбранные (${selectedIds.length})?`, `Delete selected (${selectedIds.length})?`),
+        message: tr('Выбранные закладки будут удалены безвозвратно.', 'Selected bookmarks will be permanently deleted.'),
+        confirmLabel: tr('Удалить навсегда', 'Delete permanently'),
         onConfirm: runBulkDelete,
       });
       return;
@@ -1376,9 +1414,9 @@ export default function App() {
       tag: extra?.tag,
     });
     setSelectedIds([]);
-    showToast('Изменения применены');
+    showToast(tr('Изменения применены', 'Changes applied'));
     refreshAll();
-  }, [preferences.confirmPermanentDelete, selectedIds, refreshAll, showToast]);
+  }, [preferences.confirmPermanentDelete, selectedIds, refreshAll, showToast, tr]);
 
   const handleCancelBulkRefresh = useCallback(() => {
     bulkRefreshCancelRef.current = true;
@@ -1391,7 +1429,7 @@ export default function App() {
     });
     if (!idsToRefresh.length || bulkRefreshProgress) {
       if (selectedIds.length > 0 && idsToRefresh.length === 0) {
-        showToast('Для заметок и списков задач обновление превью не требуется');
+        showToast(tr('Для заметок и списков задач обновление превью не требуется', 'Notes and to-do lists do not need preview updates'));
       }
       return;
     }
@@ -1446,17 +1484,17 @@ export default function App() {
     loadWorkspace();
 
     if (bulkRefreshCancelRef.current) {
-      showToast(`Обновление остановлено (обновлено: ${succeeded} из ${idsToRefresh.length})`);
+      showToast(tr(`Обновление остановлено (обновлено: ${succeeded} из ${idsToRefresh.length})`, `Refresh stopped (updated: ${succeeded} of ${idsToRefresh.length})`));
     } else if (failed === 0) {
       setSelectedIds([]);
-      showToast(`Обновлено превью и описаний: ${succeeded}`);
+      showToast(tr(`Обновлено превью и описаний: ${succeeded}`, `Previews and descriptions updated: ${succeeded}`));
     } else if (succeeded > 0) {
       setSelectedIds(failedIds);
-      showToast(`Обновлено: ${succeeded} из ${idsToRefresh.length} (не удалось: ${failed})`);
+      showToast(tr(`Обновлено: ${succeeded} из ${idsToRefresh.length} (не удалось: ${failed})`, `Updated: ${succeeded} of ${idsToRefresh.length} (failed: ${failed})`));
     } else {
-      showToast('Не удалось обновить превью для выбранных закладок');
+      showToast(tr('Не удалось обновить превью для выбранных закладок', 'Failed to refresh previews for selected bookmarks'));
     }
-  }, [selectedIds, bookmarks, bulkRefreshProgress, loadWorkspace, showToast]);
+  }, [selectedIds, bookmarks, bulkRefreshProgress, loadWorkspace, showToast, tr]);
 
   const handleBulkCheckLinks = useCallback(async () => {
     const idsToCheck = selectedIds.filter((id) => {
@@ -1465,7 +1503,7 @@ export default function App() {
     });
     if (!idsToCheck.length || bulkRefreshProgress) {
       if (selectedIds.length > 0 && idsToCheck.length === 0) {
-        showToast('Для заметок и списков задач проверка ссылок не требуется');
+        showToast(tr('Для заметок и списков задач проверка ссылок не требуется', 'Notes and to-do lists do not require link checks'));
       }
       return;
     }
@@ -1528,39 +1566,39 @@ export default function App() {
     loadWorkspace();
 
     if (bulkRefreshCancelRef.current) {
-      showToast(`Проверка остановлена (${completed} из ${idsToCheck.length})`);
+      showToast(tr(`Проверка остановлена (${completed} из ${idsToCheck.length})`, `Check stopped (${completed} of ${idsToCheck.length})`));
     } else {
       setSelectedIds([]);
-      const parts = [`Проверено: ${completed}`];
-      if (okCount > 0) parts.push(`доступно: ${okCount}`);
-      if (localBlockedCount > 0) parts.push(`извне: ${localBlockedCount}`);
-      if (brokenCount > 0) parts.push(`сломано: ${brokenCount}`);
+      const parts = [tr(`Проверено: ${completed}`, `Checked: ${completed}`)];
+      if (okCount > 0) parts.push(tr(`доступно: ${okCount}`, `ok: ${okCount}`));
+      if (localBlockedCount > 0) parts.push(tr(`извне: ${localBlockedCount}`, `external: ${localBlockedCount}`));
+      if (brokenCount > 0) parts.push(tr(`сломано: ${brokenCount}`, `broken: ${brokenCount}`));
       showToast(parts.join(' · '));
     }
-  }, [selectedIds, bookmarks, bulkRefreshProgress, loadWorkspace, showToast]);
+  }, [selectedIds, bookmarks, bulkRefreshProgress, loadWorkspace, showToast, tr]);
 
   // Compute current workspace header title
   const getHeaderTitle = () => {
     if (activeTag) return `#${activeTag}`;
-    if (activeFilter) return FILTER_TITLES[activeFilter];
-    if (scope === 'unsorted') return 'Несортированные';
-    if (scope === 'favorites') return 'Избранное';
-    if (scope === 'trash') return 'Корзина';
+    if (activeFilter) return getFilterTitle(activeFilter, lang);
+    if (scope === 'unsorted') return tr('Несортированные', 'Unsorted');
+    if (scope === 'favorites') return tr('Избранное', 'Favorites');
+    if (scope === 'trash') return tr('Корзина', 'Trash');
     if (scope === 'collection' && activeCollectionId) {
-      return collections.find((c) => c.id === activeCollectionId)?.title || 'Коллекция';
+      return collections.find((c) => c.id === activeCollectionId)?.title || tr('Коллекция', 'Collection');
     }
-    return 'Все закладки';
+    return tr('Все закладки', 'All bookmarks');
   };
 
   const sortedTags = useMemo(() => {
     const copy = [...tags];
     if (preferences.tagSort === 'name') {
-      copy.sort((a, b) => a.tag.localeCompare(b.tag, 'ru'));
+      copy.sort((a, b) => a.tag.localeCompare(b.tag, lang));
     } else {
-      copy.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'ru'));
+      copy.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, lang));
     }
     return copy;
-  }, [tags, preferences.tagSort]);
+  }, [tags, preferences.tagSort, lang]);
 
   const githubRepoByKey = useMemo(() => {
     if (!githubFeed?.repos?.length) return undefined;
@@ -1574,7 +1612,7 @@ export default function App() {
   if (!authStatus) {
     return (
       <div className="h-screen flex items-center justify-center bg-white dark:bg-[#202124] text-[13px] text-[#8B929E]">
-        Загрузка Dropkeep...
+        {tr('Загрузка Dropkeep...', 'Loading Dropkeep...')}
       </div>
     );
   }
@@ -1677,8 +1715,8 @@ export default function App() {
               }}
               placeholder={
                 smartSearchMode && aiConfigured
-                  ? 'Умный поиск по смыслу...'
-                  : 'Поиск закладок, #тегов...'
+                  ? tr('Умный поиск по смыслу...', 'Semantic AI smart search...')
+                  : tr('Поиск закладок, #тегов...', 'Search bookmarks, #tags...')
               }
               className={`w-full h-9 pl-9 ${
                 aiConfigured ? 'pr-24' : 'pr-8'
@@ -1693,7 +1731,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSearchChange('')}
-                  aria-label="Очистить поиск"
+                  aria-label={tr('Очистить поиск', 'Clear search')}
                   className="p-1 text-[#8B929E]"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1717,7 +1755,7 @@ export default function App() {
                   }`}
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>{smartSearchMode && search.trim().length >= 2 ? 'Найти' : 'ИИ'}</span>
+                  <span>{smartSearchMode && search.trim().length >= 2 ? tr('Найти', 'Search') : tr('ИИ', 'AI')}</span>
                 </button>
               )}
             </div>
@@ -1741,14 +1779,14 @@ export default function App() {
 
             {/* Mobile Sort selector */}
             <select
-              aria-label="Сортировка"
+              aria-label={tr('Сортировка', 'Sort')}
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
               className="h-8 px-2.5 rounded-lg text-[12px] font-medium bg-[#F4F5F7] dark:bg-[#2A2C31] text-[#2C313A] dark:text-[#D3D7DF] focus:outline-none focus:ring-1 focus:ring-[#0B72E7] max-w-[170px] truncate"
             >
               {(Object.keys(SORT_LABELS) as SortMode[]).map((key) => (
                 <option key={key} value={key}>
-                  {SORT_LABELS[key]}
+                  {getSortLabel(key, lang)}
                 </option>
               ))}
             </select>
@@ -1764,7 +1802,15 @@ export default function App() {
               <div className="flex items-center gap-2 text-[#2C313A] dark:text-[#D3D7DF] min-w-0">
                 <Sparkles className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
                 <span className="truncate">
-                  Умный поиск ИИ по запросу <strong className="font-medium">«{smartSearchMeta.query}»</strong>: найдено {bookmarks.length} из {smartSearchMeta.scannedCount}
+                  {lang === 'en' ? (
+                    <>
+                      AI smart search for <strong className="font-medium">"{smartSearchMeta.query}"</strong>: found {bookmarks.length} of {smartSearchMeta.scannedCount}
+                    </>
+                  ) : (
+                    <>
+                      Умный поиск ИИ по запросу <strong className="font-medium">«{smartSearchMeta.query}»</strong>: найдено {bookmarks.length} из {smartSearchMeta.scannedCount}
+                    </>
+                  )}
                 </span>
               </div>
             ) : null}
@@ -1773,7 +1819,7 @@ export default function App() {
               onClick={handleExitSmartSearch}
               className="text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline whitespace-nowrap shrink-0"
             >
-              Обычный поиск
+              {tr('Обычный поиск', 'Standard search')}
             </button>
           </div>
         )}
@@ -1782,14 +1828,14 @@ export default function App() {
         {(activeFilter || activeTag) && (
           <div className="px-4 lg:px-6 py-2 border-b border-[#ECEEF2] dark:border-[#2B2D32] flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3] bg-[#FAFBFD] dark:bg-[#1D1E22] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <span>Активные фильтры:</span>
+              <span>{tr('Активные фильтры:', 'Active filters:')}</span>
               {activeFilter && (
                 <button
                   type="button"
                   onClick={() => handleSelectFilter('')}
                   className="inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium"
                 >
-                  <span>{FILTER_TITLES[activeFilter]}</span>
+                  <span>{getFilterTitle(activeFilter, lang)}</span>
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -1816,7 +1862,7 @@ export default function App() {
               >
                 <Github className="w-3.5 h-3.5" />
                 <span>
-                  Лента релизов{(stats.githubUnread || 0) > 0 ? ` (${stats.githubUnread})` : ''}
+                  {tr('Лента релизов', 'Release feed')}{(stats.githubUnread || 0) > 0 ? ` (${stats.githubUnread})` : ''}
                 </span>
               </button>
             )}
@@ -2009,19 +2055,19 @@ export default function App() {
           onCreated={(created) => {
             showToast(
               created.type === 'note'
-                ? 'Заметка создана'
+                ? tr('Заметка создана', 'Note created')
                 : created.type === 'todo'
-                  ? 'Список задач создан'
+                  ? tr('Список задач создан', 'To-do list created')
                   : created.snapshot_size > 0
-                    ? 'Закладка и офлайн-копия сохранены'
-                    : 'Закладка добавлена'
+                    ? tr('Закладка и офлайн-копия сохранены', 'Bookmark and offline copy saved')
+                    : tr('Закладка добавлена', 'Bookmark added')
             );
             setInspectorMode(created.type === 'note' || created.type === 'todo' ? 'preview' : 'edit');
             setActiveBookmark(created);
             refreshAll();
           }}
           onBatchDone={() => {
-            showToast('Ссылки добавлены');
+            showToast(tr('Ссылки добавлены', 'Links added'));
             refreshAll();
           }}
         />
@@ -2034,7 +2080,11 @@ export default function App() {
           defaultParentId={collectionModalState.parentId}
           onClose={() => setCollectionModalState({ open: false, editing: null, parentId: null })}
           onSaved={() => {
-            showToast(collectionModalState.editing ? 'Коллекция обновлена' : 'Коллекция создана');
+            showToast(
+              collectionModalState.editing
+                ? tr('Коллекция обновлена', 'Collection updated')
+                : tr('Коллекция создана', 'Collection created')
+            );
             refreshAll();
           }}
         />
@@ -2076,7 +2126,7 @@ export default function App() {
                 onClick={() => setConfirmState(null)}
                 className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#30333A]"
               >
-                Отмена
+                {tr('Отмена', 'Cancel')}
               </button>
               <button
                 type="button"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { trStatic } from '../i18n';
 
 export function useIsDesktopViewport(minWidth = 1024): boolean {
   const [isDesktop, setIsDesktop] = useState<boolean>(() => {
@@ -82,8 +83,14 @@ export function PanelResizeHandle({
   maxWidth,
   onResize,
   onReset,
-  label = 'Изменить ширину панели (двойной клик — сброс)',
+  label,
 }: PanelResizeHandleProps) {
+  const effectiveLabel =
+    label ??
+    trStatic(
+      'Изменить ширину панели (двойной клик — сброс)',
+      'Resize panel (double-click to reset)'
+    );
   const [dragging, setDragging] = useState(false);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -122,8 +129,8 @@ export function PanelResizeHandle({
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label={label}
-      title={label}
+      aria-label={effectiveLabel}
+      title={effectiveLabel}
       onPointerDown={handlePointerDown}
       onDoubleClick={onReset}
       className={`hidden lg:flex items-center justify-center absolute inset-y-0 w-2.5 z-20 cursor-col-resize group touch-none ${

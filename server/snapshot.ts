@@ -1338,15 +1338,18 @@ export function renderProxyErrorHtml(params: {
   title: string;
   message: string;
   targetUrl?: string;
+  lang?: 'ru' | 'en';
 }): string {
+  const lang = params.lang === 'en' ? 'en' : 'ru';
   const safeTarget =
     params.targetUrl && (params.targetUrl.startsWith('http://') || params.targetUrl.startsWith('https://'))
       ? params.targetUrl
       : '';
   const waybackHref = safeTarget ? `https://web.archive.org/web/${safeTarget}` : '';
+  const directLabel = lang === 'en' ? 'Open directly' : 'Открыть напрямую';
 
   return `<!doctype html>
-<html lang="ru">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -1368,7 +1371,7 @@ export function renderProxyErrorHtml(params: {
     ${
       safeTarget
         ? `<div class="actions">
-            <a class="primary" href="${escapeHtml(safeTarget)}" target="_blank" rel="noopener noreferrer">Открыть напрямую</a>
+            <a class="primary" href="${escapeHtml(safeTarget)}" target="_blank" rel="noopener noreferrer">${directLabel}</a>
             <a href="${escapeHtml(waybackHref)}" target="_blank" rel="noopener noreferrer">Wayback Machine</a>
           </div>`
         : ''

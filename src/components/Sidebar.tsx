@@ -36,6 +36,7 @@ import { CollectionIconView } from '../utils/icons';
 import { DropkeepLogo } from './DropkeepLogo';
 import { PanelResizeHandle, useIsDesktopViewport } from './PanelResizeHandle';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useI18n } from '../i18n';
 
 interface SidebarProps {
   collections: Collection[];
@@ -98,6 +99,7 @@ export const Sidebar = memo(function Sidebar({
   onDeleteTag,
   onDropBookmark,
 }: SidebarProps) {
+  const { tr } = useI18n();
   const isDesktop = useIsDesktopViewport(1024);
   const [sidebarState, setSidebarState] = useState<{
     collectionsOpen: boolean;
@@ -257,7 +259,7 @@ export const Sidebar = memo(function Sidebar({
           >
             <button
               type="button"
-              aria-label={isExpanded ? 'Свернуть' : 'Развернуть'}
+              aria-label={isExpanded ? tr('Свернуть', 'Collapse') : tr('Развернуть', 'Expand')}
               onClick={(e) => {
                 e.stopPropagation();
                 if (hasChildren) toggleNode(col.id);
@@ -280,7 +282,7 @@ export const Sidebar = memo(function Sidebar({
             <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                title="Создать подколлекцию"
+                title={tr('Создать подколлекцию', 'Create subcollection')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onCreateCollection(col.id);
@@ -291,7 +293,7 @@ export const Sidebar = memo(function Sidebar({
               </button>
               <button
                 type="button"
-                title="Редактировать коллекцию"
+                title={tr('Редактировать коллекцию', 'Edit collection')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onEditCollection(col);
@@ -302,7 +304,7 @@ export const Sidebar = memo(function Sidebar({
               </button>
               <button
                 type="button"
-                title="Удалить коллекцию"
+                title={tr('Удалить коллекцию', 'Delete collection')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeleteCollection(col);
@@ -331,11 +333,11 @@ export const Sidebar = memo(function Sidebar({
     unreadCount?: number;
     icon: typeof BookOpen;
   }> = [
-    { key: 'note', label: 'Заметки', count: stats.notes, icon: StickyNote },
-    { key: 'todo', label: 'Списки задач', count: stats.todos, icon: ListChecks },
-    { key: 'article', label: 'Статьи', count: stats.articles, icon: BookOpen },
-    { key: 'video', label: 'Видео', count: stats.videos, icon: PlayCircle },
-    { key: 'youtube', label: 'Видео YouTube', count: stats.youtube, icon: Youtube },
+    { key: 'note', label: tr('Заметки', 'Notes'), count: stats.notes, icon: StickyNote },
+    { key: 'todo', label: tr('Списки задач', 'Todo lists'), count: stats.todos, icon: ListChecks },
+    { key: 'article', label: tr('Статьи', 'Articles'), count: stats.articles, icon: BookOpen },
+    { key: 'video', label: tr('Видео', 'Videos'), count: stats.videos, icon: PlayCircle },
+    { key: 'youtube', label: tr('Видео YouTube', 'YouTube'), count: stats.youtube, icon: Youtube },
     {
       key: 'github',
       label: 'GitHub',
@@ -343,15 +345,15 @@ export const Sidebar = memo(function Sidebar({
       unreadCount: stats.githubUnread,
       icon: Github,
     },
-    { key: 'image', label: 'Изображения', count: stats.images, icon: ImageIcon },
-    { key: 'link', label: 'Ссылки', count: stats.links, icon: Link2 },
-    { key: 'document', label: 'Документы', count: stats.documents, icon: FileText },
-    { key: 'highlights', label: 'С заметками', count: stats.highlights, icon: Highlighter },
-    { key: 'offline', label: 'Офлайн-копии', count: stats.offline, icon: HardDrive },
-    { key: 'untagged', label: 'Без тегов', count: stats.untagged, icon: Tag },
-    { key: 'duplicates', label: 'Дубликаты', count: stats.duplicates, icon: Copy },
-    { key: 'broken', label: 'Сломанные', count: stats.broken, icon: Unlink },
-    { key: 'local_blocked', label: 'Доступны извне', count: stats.localBlocked, icon: Globe },
+    { key: 'image', label: tr('Изображения', 'Images'), count: stats.images, icon: ImageIcon },
+    { key: 'link', label: tr('Ссылки', 'Links'), count: stats.links, icon: Link2 },
+    { key: 'document', label: tr('Документы', 'Documents'), count: stats.documents, icon: FileText },
+    { key: 'highlights', label: tr('С заметками', 'Highlights'), count: stats.highlights, icon: Highlighter },
+    { key: 'offline', label: tr('Офлайн-копии', 'Offline copies'), count: stats.offline, icon: HardDrive },
+    { key: 'untagged', label: tr('Без тегов', 'Untagged'), count: stats.untagged, icon: Tag },
+    { key: 'duplicates', label: tr('Дубликаты', 'Duplicates'), count: stats.duplicates, icon: Copy },
+    { key: 'broken', label: tr('Сломанные', 'Broken'), count: stats.broken, icon: Unlink },
+    { key: 'local_blocked', label: tr('Доступны извне', 'Blocked locally'), count: stats.localBlocked, icon: Globe },
   ];
 
   const sidebarContent = (
@@ -390,8 +392,8 @@ export const Sidebar = memo(function Sidebar({
           <button
             type="button"
             onClick={onToggleTheme}
-            title={darkMode ? 'Светлая тема' : 'Тёмная тема'}
-            aria-label={darkMode ? 'Включить светлую тему' : 'Включить тёмную тему'}
+            title={darkMode ? tr('Светлая тема', 'Light theme') : tr('Тёмная тема', 'Dark theme')}
+            aria-label={darkMode ? tr('Включить светлую тему', 'Enable light theme') : tr('Включить тёмную тему', 'Enable dark theme')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -399,8 +401,8 @@ export const Sidebar = memo(function Sidebar({
           <button
             type="button"
             onClick={onOpenSettings}
-            title="Настройки, импорт и Docker"
-            aria-label="Открыть настройки"
+            title={tr('Настройки, импорт и Docker', 'Settings, import & Docker')}
+            aria-label={tr('Открыть настройки', 'Open settings')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             <Settings className="w-4 h-4" />
@@ -408,8 +410,8 @@ export const Sidebar = memo(function Sidebar({
           <button
             type="button"
             onClick={onCollapseDesktop}
-            title="Скрыть левое меню"
-            aria-label="Скрыть левое меню"
+            title={tr('Скрыть левое меню', 'Hide sidebar')}
+            aria-label={tr('Скрыть левое меню', 'Hide sidebar')}
             className="hidden lg:flex w-8 h-8 rounded-md items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
           >
             <PanelLeftClose className="w-4 h-4" />
@@ -417,7 +419,7 @@ export const Sidebar = memo(function Sidebar({
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Закрыть меню"
+            aria-label={tr('Закрыть меню', 'Close menu')}
             className="lg:hidden w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C]"
           >
             <X className="w-4 h-4" />
@@ -428,7 +430,7 @@ export const Sidebar = memo(function Sidebar({
       {/* Scrollable Navigation */}
       <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-5">
         {/* System Views */}
-        <nav aria-label="Основные разделы" className="space-y-0.5">
+        <nav aria-label={tr('Основные разделы', 'Main sections')} className="space-y-0.5">
           <button
             type="button"
             onClick={() => {
@@ -442,7 +444,7 @@ export const Sidebar = memo(function Sidebar({
             }`}
           >
             <Bookmark className="w-4 h-4 shrink-0" strokeWidth={1.85} />
-            <span className="flex-1 text-left truncate">Все закладки</span>
+            <span className="flex-1 text-left truncate">{tr('Все закладки', 'All bookmarks')}</span>
             <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">{stats.all}</span>
           </button>
 
@@ -464,7 +466,7 @@ export const Sidebar = memo(function Sidebar({
             }`}
           >
             <Inbox className="w-4 h-4 shrink-0" strokeWidth={1.85} />
-            <span className="flex-1 text-left truncate">Несортированные</span>
+            <span className="flex-1 text-left truncate">{tr('Несортированные', 'Unsorted')}</span>
             <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">{stats.unsorted}</span>
           </button>
 
@@ -486,7 +488,7 @@ export const Sidebar = memo(function Sidebar({
             }`}
           >
             <Star className="w-4 h-4 shrink-0 text-[#D97706]" strokeWidth={1.85} />
-            <span className="flex-1 text-left truncate">Избранное</span>
+            <span className="flex-1 text-left truncate">{tr('Избранное', 'Favorites')}</span>
             <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">{stats.favorites}</span>
           </button>
 
@@ -508,7 +510,7 @@ export const Sidebar = memo(function Sidebar({
             }`}
           >
             <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.85} />
-            <span className="flex-1 text-left truncate">Корзина</span>
+            <span className="flex-1 text-left truncate">{tr('Корзина', 'Trash')}</span>
             <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">{stats.trash}</span>
           </button>
         </nav>
@@ -522,13 +524,13 @@ export const Sidebar = memo(function Sidebar({
               className="flex items-center gap-1 text-[12px] font-semibold text-[#5F6672] dark:text-[#8E96A4] hover:text-[#181A1F] dark:hover:text-white transition-colors"
             >
               {collectionsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-              <span>Коллекции</span>
+              <span>{tr('Коллекции', 'Collections')}</span>
             </button>
             <button
               type="button"
               onClick={() => onCreateCollection(null)}
-              title="Новая коллекция"
-              aria-label="Создать коллекцию"
+              title={tr('Новая коллекция', 'New collection')}
+              aria-label={tr('Создать коллекцию', 'Create collection')}
               className="w-6 h-6 rounded flex items-center justify-center text-[#5F6672] dark:text-[#8E96A4] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -543,7 +545,7 @@ export const Sidebar = memo(function Sidebar({
                   onClick={() => onCreateCollection(null)}
                   className="w-full text-left px-3 py-2 text-[12px] text-[#8B929E] hover:text-[#0B72E7] transition-colors"
                 >
-                  Создать первую коллекцию
+                  {tr('Создать первую коллекцию', 'Create first collection')}
                 </button>
               ) : (
                 renderCollectionTree(null, 0)
@@ -560,7 +562,7 @@ export const Sidebar = memo(function Sidebar({
             className="flex items-center gap-1 px-2 mb-1 text-[12px] font-semibold text-[#5F6672] dark:text-[#8E96A4] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             {filtersOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            <span>Фильтры</span>
+            <span>{tr('Фильтры', 'Filters')}</span>
           </button>
 
           {filtersOpen && (
@@ -587,7 +589,7 @@ export const Sidebar = memo(function Sidebar({
                     <span className="inline-flex items-center gap-2 shrink-0">
                       {typeof f.unreadCount === 'number' && f.unreadCount > 0 && (
                         <span
-                          title={`Новых релизов: ${f.unreadCount}`}
+                          title={tr(`Новых релизов: ${f.unreadCount}`, `New releases: ${f.unreadCount}`)}
                           className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
@@ -613,14 +615,14 @@ export const Sidebar = memo(function Sidebar({
             className="flex items-center gap-1 px-2 mb-1 text-[12px] font-semibold text-[#5F6672] dark:text-[#8E96A4] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             {tagsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            <span>Теги</span>
+            <span>{tr('Теги', 'Tags')}</span>
             <span className="ml-1 text-[11px] font-normal tabular-nums text-[#8B929E]">({tags.length})</span>
           </button>
 
           {tagsOpen && (
             <div className="space-y-0.5">
               {tags.length === 0 ? (
-                <p className="px-3 py-1.5 text-[12px] text-[#8B929E]">Тегов пока нет</p>
+                <p className="px-3 py-1.5 text-[12px] text-[#8B929E]">{tr('Тегов пока нет', 'No tags yet')}</p>
               ) : (
                 tags.map((item) => {
                   const isActive = activeTag === item.tag;
@@ -641,7 +643,7 @@ export const Sidebar = memo(function Sidebar({
                       <span className="flex-1 truncate">{item.tag}</span>
                       <button
                         type="button"
-                        title="Удалить тег"
+                        title={tr('Удалить тег', 'Delete tag')}
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeleteTag(item.tag);

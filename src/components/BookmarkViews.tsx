@@ -58,6 +58,7 @@ import {
 } from '../utils/notes';
 import { BookmarkCover } from './BookmarkCover';
 import { DuplicatesGroupView } from './DuplicatesGroupView';
+import { useI18n } from '../i18n';
 
 const INITIAL_VISIBLE_COUNT = 60;
 const VISIBLE_BATCH_STEP = 60;
@@ -224,6 +225,7 @@ const BookmarkItem = memo(function BookmarkItem({
   onDeletePermanent,
   onClickTag,
 }: BookmarkItemProps) {
+  const { isEn, tr } = useI18n();
   const isNote = bm.type === 'note';
   const isTodo = bm.type === 'todo';
   const isLocalItem = isNote || isTodo;
@@ -310,8 +312,8 @@ const BookmarkItem = memo(function BookmarkItem({
           <button
             type="button"
             onClick={() => onEditBookmark(bm)}
-            title="Редактировать"
-            aria-label="Редактировать"
+            title={tr('Редактировать', 'Edit')}
+            aria-label={tr('Редактировать', 'Edit')}
             className={`${btnSize} rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] transition-colors`}
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -323,8 +325,8 @@ const BookmarkItem = memo(function BookmarkItem({
             href={bm.url}
             target="_blank"
             rel="noopener noreferrer"
-            title="Открыть сайт"
-            aria-label="Открыть сайт"
+            title={tr('Открыть сайт', 'Open website')}
+            aria-label={tr('Открыть сайт', 'Open website')}
             className={`${btnSize} rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] hover:text-[#181A1F] dark:hover:text-white transition-colors`}
           >
             <ExternalLink className="w-3.5 h-3.5" />
@@ -335,8 +337,8 @@ const BookmarkItem = memo(function BookmarkItem({
           <button
             type="button"
             onClick={() => onCopyLink(bm)}
-            title={isLocalItem ? 'Копировать текст' : 'Копировать ссылку'}
-            aria-label={isLocalItem ? 'Копировать текст' : 'Копировать ссылку'}
+            title={isLocalItem ? tr('Копировать текст', 'Copy text') : tr('Копировать ссылку', 'Copy link')}
+            aria-label={isLocalItem ? tr('Копировать текст', 'Copy text') : tr('Копировать ссылку', 'Copy link')}
             className={`${btnSize} rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] hover:text-[#181A1F] dark:hover:text-white transition-colors`}
           >
             {isCopied ? (
@@ -352,8 +354,8 @@ const BookmarkItem = memo(function BookmarkItem({
             type="button"
             disabled={isSavingPdf}
             onClick={() => (bm.snapshot_size > 0 ? onOpenPdf(bm) : onSaveOfflinePdf(bm))}
-            title={bm.snapshot_size > 0 ? 'Открыть офлайн-копию' : 'Сохранить офлайн-копию'}
-            aria-label={bm.snapshot_size > 0 ? 'Открыть офлайн-копию' : 'Сохранить офлайн-копию'}
+            title={bm.snapshot_size > 0 ? tr('Открыть офлайн-копию', 'Open offline copy') : tr('Сохранить офлайн-копию', 'Save offline copy')}
+            aria-label={bm.snapshot_size > 0 ? tr('Открыть офлайн-копию', 'Open offline copy') : tr('Сохранить офлайн-копию', 'Save offline copy')}
             className={`${btnSize} rounded flex items-center justify-center hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] transition-colors disabled:opacity-60 ${
               bm.snapshot_size > 0
                 ? 'text-[#0B72E7] dark:text-[#58A6FF]'
@@ -374,8 +376,8 @@ const BookmarkItem = memo(function BookmarkItem({
           <button
             type="button"
             onClick={() => onToggleFavorite(bm)}
-            title={bm.is_favorite ? 'Убрать из избранного' : 'В избранное'}
-            aria-label={bm.is_favorite ? 'Убрать из избранного' : 'В избранное'}
+            title={bm.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
+            aria-label={bm.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
             className={`${btnSize} rounded flex items-center justify-center hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] transition-colors ${
               bm.is_favorite
                 ? 'text-[#D97706]'
@@ -391,8 +393,8 @@ const BookmarkItem = memo(function BookmarkItem({
             <button
               type="button"
               onClick={() => onRestoreBookmark(bm)}
-              title="Восстановить"
-              aria-label="Восстановить"
+              title={tr('Восстановить', 'Restore')}
+              aria-label={tr('Восстановить', 'Restore')}
               className={`${btnSize} rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] hover:text-[#16A34A] transition-colors`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -400,8 +402,8 @@ const BookmarkItem = memo(function BookmarkItem({
             <button
               type="button"
               onClick={() => onDeletePermanent(bm)}
-              title="Удалить навсегда"
-              aria-label="Удалить навсегда"
+              title={tr('Удалить навсегда', 'Delete permanently')}
+              aria-label={tr('Удалить навсегда', 'Delete permanently')}
               className={`${btnSize} rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-red-500/15 hover:text-red-600 transition-colors`}
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -412,8 +414,8 @@ const BookmarkItem = memo(function BookmarkItem({
             <button
               type="button"
               onClick={() => onTrashBookmark(bm)}
-              title="В корзину"
-              aria-label="Переместить в корзину"
+              title={tr('В корзину', 'Move to Trash')}
+              aria-label={tr('Переместить в корзину', 'Move to Trash')}
               className={`${btnSize} rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-red-500/15 hover:text-red-600 transition-colors`}
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -433,7 +435,7 @@ const BookmarkItem = memo(function BookmarkItem({
           e.stopPropagation();
           onToggleSelectId(bm.id);
         }}
-        aria-label="Выбрать закладку"
+        aria-label={tr('Выбрать закладку', 'Select bookmark')}
         className={`shrink-0 pointer-events-auto w-6 h-6 rounded items-center justify-center border shadow-xs transition-all ${
           isSelected
             ? 'flex bg-[#0B72E7] border-[#0B72E7] text-white opacity-100'
@@ -452,8 +454,8 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onToggleFavorite(bm);
           }}
-          title={bm.is_favorite ? 'Убрать из избранного' : 'В избранное'}
-          aria-label={bm.is_favorite ? 'Убрать из избранного' : 'В избранное'}
+          title={bm.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
+          aria-label={bm.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
           className={`shrink-0 pointer-events-auto w-6 h-6 rounded-md flex items-center justify-center border shadow-xs transition-all ${
             bm.is_favorite
               ? 'bg-white/94 dark:bg-[#1E2024]/92 border-[#F59E0B]/40 text-[#F59E0B] opacity-100'
@@ -499,8 +501,8 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onEditBookmark(bm);
           }}
-          title="Редактировать"
-          aria-label="Редактировать"
+          title={tr('Редактировать', 'Edit')}
+          aria-label={tr('Редактировать', 'Edit')}
           className="sm:hidden pointer-events-auto w-7 h-7 rounded-md bg-white/95 dark:bg-[#202124]/95 border border-[#DCE1E8] dark:border-[#34373E] shadow-xs flex items-center justify-center text-[#4B5563] dark:text-[#D3D7DF]"
         >
           <Pencil className="w-3.5 h-3.5" />
@@ -520,8 +522,8 @@ const BookmarkItem = memo(function BookmarkItem({
           e.stopPropagation();
           onEditBookmark(bm);
         }}
-        title="Редактировать"
-        aria-label="Редактировать"
+        title={tr('Редактировать', 'Edit')}
+        aria-label={tr('Редактировать', 'Edit')}
         className="sm:hidden pointer-events-auto w-7 h-7 rounded-md bg-white/95 dark:bg-[#202124]/95 border border-[#DCE1E8] dark:border-[#34373E] shadow-xs flex items-center justify-center text-[#4B5563] dark:text-[#D3D7DF]"
       >
         <Pencil className="w-3.5 h-3.5" />
@@ -536,7 +538,7 @@ const BookmarkItem = memo(function BookmarkItem({
     if (todoItems.length === 0) {
       return (
         <p className="text-[12px] italic text-[#7A828F] dark:text-[#8E96A4]">
-          Список задач пока пуст — откройте, чтобы добавить пункты
+          {tr('Список задач пока пуст — откройте, чтобы добавить пункты', 'This task list is empty — open it to add items')}
         </p>
       );
     }
@@ -551,7 +553,10 @@ const BookmarkItem = memo(function BookmarkItem({
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
               <span className="tabular-nums">
-                {todoSummary.completed} / {todoSummary.total} выполнено
+                {tr(
+                  `${todoSummary.completed} / ${todoSummary.total} выполнено`,
+                  `${todoSummary.completed} / ${todoSummary.total} completed`
+                )}
               </span>
               <span className="tabular-nums font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
                 {todoSummary.avgProgress}%
@@ -576,6 +581,8 @@ const BookmarkItem = memo(function BookmarkItem({
             const done = item.progress >= 100;
             const partial = item.progress > 0 && item.progress < 100;
             const prio = TODO_PRIORITY_META[item.priority] || TODO_PRIORITY_META.medium;
+            const prioLabel = isEn ? prio.labelEn : prio.label;
+            const prioShortLabel = isEn ? prio.shortLabelEn : prio.shortLabel;
             return (
               <li key={item.id} className="space-y-0.5">
                 <div className="flex items-start gap-2 text-[12.5px] leading-snug">
@@ -586,8 +593,8 @@ const BookmarkItem = memo(function BookmarkItem({
                       e.stopPropagation();
                       handleToggleTodoItem(item.id);
                     }}
-                    title={done ? 'Снять отметку выполнения' : 'Отметить выполненной (100%)'}
-                    aria-label={`Переключить задачу: ${item.text}`}
+                    title={done ? tr('Снять отметку выполнения', 'Mark as incomplete') : tr('Отметить выполненной (100%)', 'Mark as completed (100%)')}
+                    aria-label={tr(`Переключить задачу: ${item.text}`, `Toggle task: ${item.text}`)}
                     className={`relative z-10 pointer-events-auto mt-0.5 w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                       done
                         ? 'bg-[#16A34A] border-[#16A34A] text-white'
@@ -620,14 +627,14 @@ const BookmarkItem = memo(function BookmarkItem({
                       </span>
                     )}
                     <span
-                      title={`Приоритет: ${prio.label}`}
+                      title={`${tr('Приоритет', 'Priority')}: ${prioLabel}`}
                       className={`inline-flex items-center gap-1 ${
                         item.priority === 'urgent' || item.priority === 'high'
                           ? `px-1.5 py-[1px] rounded text-[10px] font-medium border ${prio.badgeClass}`
                           : 'w-2 h-2 rounded-full ' + prio.dotClass
                       }`}
                     >
-                      {(item.priority === 'urgent' || item.priority === 'high') && prio.shortLabel}
+                      {(item.priority === 'urgent' || item.priority === 'high') && prioShortLabel}
                     </span>
                   </span>
                 </div>
@@ -649,7 +656,7 @@ const BookmarkItem = memo(function BookmarkItem({
 
         {hiddenCount > 0 && (
           <div className="pl-6 text-[11px] font-medium text-[#7A828F] dark:text-[#8E96A4]">
-            + ещё {hiddenCount}
+            {tr(`+ ещё ${hiddenCount}`, `+ ${hiddenCount} more`)}
           </div>
         )}
       </div>
@@ -666,7 +673,7 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onToggleSelectId(bm.id);
           }}
-          aria-label="Выбрать запись"
+          aria-label={tr('Выбрать запись', 'Select item')}
           className={`shrink-0 pointer-events-auto w-5 h-5 rounded items-center justify-center border transition-opacity ${
             isSelected
               ? 'flex bg-[#0B72E7] border-[#0B72E7] text-white opacity-100'
@@ -702,8 +709,8 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onEditBookmark(bm);
           }}
-          title="Редактировать"
-          aria-label="Редактировать"
+          title={tr('Редактировать', 'Edit')}
+          aria-label={tr('Редактировать', 'Edit')}
           className="sm:hidden pointer-events-auto w-6 h-6 rounded-md bg-white/80 dark:bg-[#202124]/80 border border-black/10 dark:border-white/10 flex items-center justify-center text-[#4B5563] dark:text-[#D3D7DF]"
         >
           <Pencil className="w-3 h-3" />
@@ -716,8 +723,8 @@ const BookmarkItem = memo(function BookmarkItem({
               e.stopPropagation();
               onToggleFavorite(bm);
             }}
-            title={bm.is_favorite ? 'Убрать из избранного' : 'В избранное'}
-            aria-label={bm.is_favorite ? 'Убрать из избранного' : 'В избранное'}
+            title={bm.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
+            aria-label={bm.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
             className={`shrink-0 pointer-events-auto w-6 h-6 rounded-md flex items-center justify-center transition-opacity ${
               bm.is_favorite
                 ? 'text-[#F59E0B] opacity-100'
@@ -792,15 +799,15 @@ const BookmarkItem = memo(function BookmarkItem({
                     e.stopPropagation();
                     onSelectBookmark(bm);
                   }}
-                  title={`Скачанное видео (${formatBytes(bm.video_size)})`}
+                  title={tr(`Скачанное видео (${formatBytes(bm.video_size)})`, `Downloaded video (${formatBytes(bm.video_size)})`)}
                   className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[#16A34A] dark:text-[#4ADE80] hover:underline font-medium whitespace-nowrap"
                 >
                   <Film className="w-3 h-3 shrink-0" />
                   <span>
-                    Офлайн ·{' '}
+                    {tr('Офлайн', 'Offline')} ·{' '}
                     {bm.video_quality
                       ? bm.video_quality === 'best'
-                        ? 'Макс.'
+                        ? tr('Макс.', 'Max')
                         : `${bm.video_quality}p`
                       : formatBytes(bm.video_size)}
                   </span>
@@ -811,11 +818,11 @@ const BookmarkItem = memo(function BookmarkItem({
               <>
                 {sep()}
                 <span
-                  title="Недоступна ни с сервера, ни извне"
+                  title={tr('Недоступна ни с сервера, ни извне', 'Unreachable from server or external check')}
                   className="inline-flex items-center gap-1 text-[#DC2626] dark:text-[#F87171] font-medium whitespace-nowrap"
                 >
                   <Unlink className="w-3 h-3 shrink-0" />
-                  <span>Сломана</span>
+                  <span>{tr('Сломана', 'Broken')}</span>
                 </span>
                 {waybackUrl && (
                   <>
@@ -825,7 +832,7 @@ const BookmarkItem = memo(function BookmarkItem({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      title="Открыть архивную копию в Wayback Machine"
+                      title={tr('Открыть архивную копию в Wayback Machine', 'Open archived copy in Wayback Machine')}
                       className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium whitespace-nowrap"
                     >
                       <History className="w-3 h-3 shrink-0" />
@@ -839,11 +846,11 @@ const BookmarkItem = memo(function BookmarkItem({
               <>
                 {sep()}
                 <span
-                  title="Недоступна с вашего сервера, но жива во внешнем сервисе"
+                  title={tr('Недоступна с вашего сервера, но жива во внешнем сервисе', 'Unreachable from your server, reachable externally')}
                   className="inline-flex items-center gap-1 text-[#B45309] dark:text-[#FBBF24] font-medium whitespace-nowrap"
                 >
                   <Globe className="w-3 h-3 shrink-0" />
-                  <span>Извне</span>
+                  <span>{tr('Извне', 'External only')}</span>
                 </span>
                 {showProxyOpen && (
                   <>
@@ -853,11 +860,11 @@ const BookmarkItem = memo(function BookmarkItem({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      title="Открыть страницу через прокси сервера"
+                      title={tr('Открыть страницу через прокси сервера', 'Open page via server proxy')}
                       className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium whitespace-nowrap"
                     >
                       <ExternalLink className="w-3 h-3 shrink-0" />
-                      <span>Через прокси</span>
+                      <span>{tr('Через прокси', 'Via proxy')}</span>
                     </a>
                   </>
                 )}
@@ -867,10 +874,10 @@ const BookmarkItem = memo(function BookmarkItem({
               <>
                 {sep()}
                 <span
-                  title="Доступна только с вашего сервера"
+                  title={tr('Доступна только с вашего сервера', 'Reachable from your server only')}
                   className="text-[#5F6672] dark:text-[#9CA3AF] font-medium whitespace-nowrap"
                 >
-                  Локально
+                  {tr('Локально', 'Server only')}
                 </span>
               </>
             )}
@@ -880,7 +887,7 @@ const BookmarkItem = memo(function BookmarkItem({
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   {githubRepoInfo.unread_count > 0 && (
                     <span
-                      title={`Новых релизов: ${githubRepoInfo.unread_count}`}
+                      title={tr(`Новых релизов: ${githubRepoInfo.unread_count}`, `New releases: ${githubRepoInfo.unread_count}`)}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
@@ -952,7 +959,7 @@ const BookmarkItem = memo(function BookmarkItem({
             href={bm.url}
             target={linkTarget}
             rel="noopener noreferrer"
-            aria-label={`Открыть ${bm.title}`}
+            aria-label={tr(`Открыть ${bm.title}`, `Open ${bm.title}`)}
             className="absolute inset-0 z-0 rounded-lg"
           />
         )}
@@ -963,7 +970,7 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onToggleSelectId(bm.id);
           }}
-          aria-label="Выбрать закладку"
+          aria-label={tr('Выбрать закладку', 'Select bookmark')}
           className={`relative z-10 pointer-events-auto mt-1 shrink-0 transition-opacity ${
             isSelected
               ? 'flex text-[#0B72E7] opacity-100'
@@ -1059,8 +1066,8 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onEditBookmark(bm);
           }}
-          title="Редактировать"
-          aria-label="Редактировать"
+          title={tr('Редактировать', 'Edit')}
+          aria-label={tr('Редактировать', 'Edit')}
           className="sm:hidden relative z-10 pointer-events-auto shrink-0 self-start mt-0.5 w-8 h-8 rounded-md flex items-center justify-center text-[#7A828F] dark:text-[#9CA3AF] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B]"
         >
           <Pencil className="w-4 h-4" />
@@ -1157,7 +1164,7 @@ const BookmarkItem = memo(function BookmarkItem({
             href={bm.url}
             target={linkTarget}
             rel="noopener noreferrer"
-            aria-label={`Открыть ${bm.title}`}
+            aria-label={tr(`Открыть ${bm.title}`, `Open ${bm.title}`)}
             className="absolute inset-0 z-0"
           />
         )}
@@ -1244,7 +1251,7 @@ const BookmarkItem = memo(function BookmarkItem({
             href={bm.url}
             target={linkTarget}
             rel="noopener noreferrer"
-            aria-label={`Открыть ${bm.title}`}
+            aria-label={tr(`Открыть ${bm.title}`, `Open ${bm.title}`)}
             className="absolute inset-0 z-0 rounded-md"
           />
         )}
@@ -1255,7 +1262,7 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onToggleSelectId(bm.id);
           }}
-          aria-label="Выбрать закладку"
+          aria-label={tr('Выбрать закладку', 'Select bookmark')}
           className={`relative z-10 pointer-events-auto shrink-0 transition-opacity ${
             isSelected
               ? 'flex text-[#0B72E7] opacity-100'
@@ -1319,16 +1326,16 @@ const BookmarkItem = memo(function BookmarkItem({
               e.stopPropagation();
               onSelectBookmark(bm);
             }}
-            title={`Скачанное видео (${formatBytes(bm.video_size)})`}
+            title={tr(`Скачанное видео (${formatBytes(bm.video_size)})`, `Downloaded video (${formatBytes(bm.video_size)})`)}
             className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-[#16A34A] dark:text-[#4ADE80] hover:underline shrink-0 whitespace-nowrap"
           >
             <Film className="w-3 h-3" />
             <span>
               {bm.video_quality
                 ? bm.video_quality === 'best'
-                  ? 'Макс.'
+                  ? tr('Макс.', 'Max')
                   : `${bm.video_quality}p`
-                : 'Видео'}
+                : tr('Видео', 'Video')}
             </span>
           </button>
         )}
@@ -1336,11 +1343,11 @@ const BookmarkItem = memo(function BookmarkItem({
         {displayFields.info && !isLocalItem && bm.link_status === 'broken' && (
           <span className="relative z-10 inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
             <span
-              title="Недоступна ни с сервера, ни извне"
+              title={tr('Недоступна ни с сервера, ни извне', 'Unreachable from server or external check')}
               className="pointer-events-none inline-flex items-center gap-1 text-[11.5px] font-medium text-[#DC2626] dark:text-[#F87171]"
             >
               <Unlink className="w-3 h-3" />
-              <span className="hidden sm:inline">Сломана</span>
+              <span className="hidden sm:inline">{tr('Сломана', 'Broken')}</span>
             </span>
             {waybackUrl && (
               <a
@@ -1348,7 +1355,7 @@ const BookmarkItem = memo(function BookmarkItem({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                title="Открыть архивную копию в Wayback Machine"
+                title={tr('Открыть архивную копию в Wayback Machine', 'Open archived copy in Wayback Machine')}
                 className="pointer-events-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline"
               >
                 <History className="w-3 h-3" />
@@ -1361,11 +1368,11 @@ const BookmarkItem = memo(function BookmarkItem({
         {displayFields.info && !isLocalItem && bm.link_status === 'local_blocked' && (
           <span className="relative z-10 inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
             <span
-              title="Недоступна с вашего сервера, но жива во внешнем сервисе"
+              title={tr('Недоступна с вашего сервера, но жива во внешнем сервисе', 'Unreachable from your server, reachable externally')}
               className="pointer-events-none inline-flex items-center gap-1 text-[11.5px] font-medium text-[#B45309] dark:text-[#FBBF24]"
             >
               <Globe className="w-3 h-3" />
-              <span className="hidden sm:inline">Извне</span>
+              <span className="hidden sm:inline">{tr('Извне', 'External')}</span>
             </span>
             {showProxyOpen && (
               <a
@@ -1373,11 +1380,11 @@ const BookmarkItem = memo(function BookmarkItem({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                title="Открыть страницу через прокси сервера"
+                title={tr('Открыть страницу через прокси сервера', 'Open page via server proxy')}
                 className="pointer-events-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline"
               >
                 <ExternalLink className="w-3 h-3" />
-                <span className="hidden sm:inline">Прокси</span>
+                <span className="hidden sm:inline">{tr('Прокси', 'Proxy')}</span>
               </a>
             )}
           </span>
@@ -1387,7 +1394,7 @@ const BookmarkItem = memo(function BookmarkItem({
           <span className="relative z-10 pointer-events-none hidden sm:inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
             {githubRepoInfo.unread_count > 0 && (
               <span
-                title={`Новых релизов: ${githubRepoInfo.unread_count}`}
+                title={tr(`Новых релизов: ${githubRepoInfo.unread_count}`, `New releases: ${githubRepoInfo.unread_count}`)}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
@@ -1420,8 +1427,8 @@ const BookmarkItem = memo(function BookmarkItem({
             e.stopPropagation();
             onEditBookmark(bm);
           }}
-          title="Редактировать"
-          aria-label="Редактировать"
+          title={tr('Редактировать', 'Edit')}
+          aria-label={tr('Редактировать', 'Edit')}
           className="sm:hidden relative z-10 pointer-events-auto shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-[#7A828F] dark:text-[#9CA3AF] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B]"
         >
           <Pencil className="w-3.5 h-3.5" />
@@ -1515,7 +1522,7 @@ const BookmarkItem = memo(function BookmarkItem({
           href={bm.url}
           target={linkTarget}
           rel="noopener noreferrer"
-          aria-label={`Открыть ${bm.title}`}
+          aria-label={tr(`Открыть ${bm.title}`, `Open ${bm.title}`)}
           className="absolute inset-0 z-0"
         />
       )}
@@ -1626,6 +1633,7 @@ export const BookmarkViews = memo(function BookmarkViews({
   onClickTag,
   onOpenAddModal,
 }: BookmarkViewsProps) {
+  const { tr } = useI18n();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bulkTagOpen, setBulkTagOpen] = useState(false);
   const [bulkTagValue, setBulkTagValue] = useState('');
@@ -1788,8 +1796,14 @@ export const BookmarkViews = memo(function BookmarkViews({
                 <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
                 <span className="tabular-nums">
                   {bulkRefreshProgress.mode === 'check'
-                    ? `Проверка доступности ссылок: ${bulkRefreshProgress.completed} / ${bulkRefreshProgress.total}`
-                    : `Обновление превью и описаний: ${bulkRefreshProgress.completed} / ${bulkRefreshProgress.total}`}
+                    ? tr(
+                        `Проверка доступности ссылок: ${bulkRefreshProgress.completed} / ${bulkRefreshProgress.total}`,
+                        `Checking links: ${bulkRefreshProgress.completed} / ${bulkRefreshProgress.total}`
+                      )
+                    : tr(
+                        `Обновление превью и описаний: ${bulkRefreshProgress.completed} / ${bulkRefreshProgress.total}`,
+                        `Refreshing previews & descriptions: ${bulkRefreshProgress.completed} / ${bulkRefreshProgress.total}`
+                      )}
                 </span>
               </div>
               <button
@@ -1797,7 +1811,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                 onClick={onCancelBulkRefresh}
                 className="h-8 px-3 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-[12px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 transition-colors whitespace-nowrap"
               >
-                Остановить
+                {tr('Остановить', 'Stop')}
               </button>
             </div>
           ) : (
@@ -1805,7 +1819,7 @@ export const BookmarkViews = memo(function BookmarkViews({
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#0B72E7] dark:text-[#60A5FA]">
                   <CheckSquare className="w-4 h-4" />
-                  <span className="tabular-nums">Выбрано: {selectedIds.length}</span>
+                  <span className="tabular-nums">{tr('Выбрано:', 'Selected:')} {selectedIds.length}</span>
                 </div>
                 {selectedIds.length < bookmarks.length && (
                   <button
@@ -1813,7 +1827,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                     onClick={onSelectAll}
                     className="text-[12px] font-medium text-[#0B72E7] dark:text-[#60A5FA] hover:underline"
                   >
-                    Выбрать все ({bookmarks.length})
+                    {tr(`Выбрать все (${bookmarks.length})`, `Select all (${bookmarks.length})`)}
                   </button>
                 )}
                 <button
@@ -1821,7 +1835,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                   onClick={onClearSelection}
                   className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                 >
-                  Снять выбор
+                  {tr('Снять выбор', 'Clear selection')}
                 </button>
               </div>
 
@@ -1836,11 +1850,11 @@ export const BookmarkViews = memo(function BookmarkViews({
                         setBulkTagOpen(false);
                         onBulkCheck();
                       }}
-                      title="Проверить доступность ссылок одновременно с вашего сервера и через внешний сервис"
+                      title={tr('Проверить доступность ссылок одновременно с вашего сервера и через внешний сервис', 'Check link availability from both your server and an external service')}
                       className="h-8 px-2.5 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-[12px] font-medium flex items-center gap-1.5 hover:border-[#0B72E7] disabled:opacity-60 whitespace-nowrap"
                     >
                       <Activity className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF]" />
-                      <span>Проверить ссылки</span>
+                      <span>{tr('Проверить ссылки', 'Check links')}</span>
                     </button>
 
                     <button
@@ -1851,11 +1865,11 @@ export const BookmarkViews = memo(function BookmarkViews({
                         setBulkTagOpen(false);
                         onBulkRefresh();
                       }}
-                      title="Загрузить свежие превью, заголовки и описания со страниц"
+                      title={tr('Загрузить свежие превью, заголовки и описания со страниц', 'Fetch fresh previews, titles, and descriptions')}
                       className="h-8 px-2.5 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-[12px] font-medium flex items-center gap-1.5 hover:border-[#0B72E7] disabled:opacity-60 whitespace-nowrap"
                     >
                       <RefreshCw className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF]" />
-                      <span>Обновить превью</span>
+                      <span>{tr('Обновить превью', 'Refresh metadata')}</span>
                     </button>
 
                     <div className="relative">
@@ -1869,7 +1883,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                         className="h-8 px-2.5 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-[12px] font-medium flex items-center gap-1.5 hover:border-[#0B72E7] disabled:opacity-60 whitespace-nowrap"
                       >
                         <FolderInput className="w-3.5 h-3.5" />
-                        <span>Переместить</span>
+                        <span>{tr('Переместить', 'Move')}</span>
                       </button>
                       {bulkMoveOpen && (
                         <div className="absolute right-0 top-[calc(100%+4px)] w-52 max-h-60 overflow-y-auto rounded-lg bg-white dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#383B42] shadow-lg py-1 z-30">
@@ -1881,7 +1895,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                             }}
                             className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#F4F5F7] dark:hover:bg-[#32353B]"
                           >
-                            Несортированные
+                            {tr('Несортированные', 'Unsorted')}
                           </button>
                           {collections.map((c) => (
                             <button
@@ -1912,7 +1926,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                         className="h-8 px-2.5 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-[12px] font-medium flex items-center gap-1.5 hover:border-[#0B72E7] disabled:opacity-60 whitespace-nowrap"
                       >
                         <Tag className="w-3.5 h-3.5" />
-                        <span>Тег</span>
+                        <span>{tr('Тег', 'Tag')}</span>
                       </button>
                       {bulkTagOpen && (
                         <form
@@ -1930,7 +1944,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                             type="text"
                             value={bulkTagValue}
                             onChange={(e) => setBulkTagValue(e.target.value)}
-                            placeholder="Имя тега..."
+                            placeholder={tr('Имя тега...', 'Tag name...')}
                             autoFocus
                             className="flex-1 min-w-0 h-8 px-2 rounded text-[12px] bg-[#F4F5F7] dark:bg-[#1E2024] focus:outline-none focus:ring-1 focus:ring-[#0B72E7]"
                           />
@@ -1938,7 +1952,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                             type="submit"
                             className="px-2.5 h-8 rounded bg-[#0B72E7] text-white text-[12px] font-medium"
                           >
-                            Ок
+                            {tr('Ок', 'OK')}
                           </button>
                         </form>
                       )}
@@ -1948,8 +1962,8 @@ export const BookmarkViews = memo(function BookmarkViews({
                       type="button"
                       disabled={isBulkRefreshing}
                       onClick={() => onBulkAction('favorite')}
-                      title="Добавить в избранное"
-                      aria-label="Добавить в избранное"
+                      title={tr('Добавить в избранное', 'Add to Favorites')}
+                      aria-label={tr('Добавить в избранное', 'Add to Favorites')}
                       className="w-8 h-8 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] flex items-center justify-center hover:border-[#D97706] disabled:opacity-60 shrink-0"
                     >
                       <Star className="w-3.5 h-3.5 text-[#D97706]" />
@@ -1959,8 +1973,8 @@ export const BookmarkViews = memo(function BookmarkViews({
                       type="button"
                       disabled={isBulkRefreshing}
                       onClick={() => onBulkAction('trash')}
-                      title="Удалить в корзину"
-                      aria-label="Удалить в корзину"
+                      title={tr('Удалить в корзину', 'Move to Trash')}
+                      aria-label={tr('Удалить в корзину', 'Move to Trash')}
                       className="w-8 h-8 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-red-600 dark:text-red-400 flex items-center justify-center hover:border-red-500 disabled:opacity-60 shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1976,7 +1990,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                       className="h-8 px-2.5 rounded-md bg-white dark:bg-[#26282C] border border-[#D4DCE6] dark:border-[#383B42] text-[12px] font-medium text-[#16A34A] flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Восстановить</span>
+                      <span>{tr('Восстановить', 'Restore')}</span>
                     </button>
                     <button
                       type="button"
@@ -1984,7 +1998,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                       className="h-8 px-2.5 rounded-md bg-red-600 text-white text-[12px] font-medium flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Удалить навсегда</span>
+                      <span>{tr('Удалить навсегда', 'Delete permanently')}</span>
                     </button>
                   </>
                 )}
@@ -1998,14 +2012,17 @@ export const BookmarkViews = memo(function BookmarkViews({
       {isTrash && bookmarks.length > 0 && (
         <div className="px-4 lg:px-6 py-2.5 bg-[#FAF4F4] dark:bg-[#2C1E20] border-b border-[#F3D5D5] dark:border-[#4A282C] flex items-center justify-between gap-4 text-[13px]">
           <span className="text-[#7F1D1D] dark:text-[#FCA5A5]">
-            Закладки в корзине можно восстановить или удалить безвозвратно.
+            {tr(
+              'Закладки в корзине можно восстановить или удалить безвозвратно.',
+              'Bookmarks in Trash can be restored or deleted permanently.'
+            )}
           </span>
           <button
             type="button"
             onClick={onEmptyTrash}
             className="px-3 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors"
           >
-            Очистить корзину
+            {tr('Очистить корзину', 'Empty Trash')}
           </button>
         </div>
       )}
@@ -2017,12 +2034,18 @@ export const BookmarkViews = memo(function BookmarkViews({
             {isTrash ? <Trash2 className="w-5 h-5" /> : <X className="w-5 h-5" />}
           </div>
           <h2 className="text-[16px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] mb-1">
-            {isTrash ? 'Корзина пуста' : 'Закладок не найдено'}
+            {isTrash ? tr('Корзина пуста', 'Trash is empty') : tr('Закладок не найдено', 'No bookmarks found')}
           </h2>
           <p className="text-[13px] text-[#5F6672] dark:text-[#A1A7B3] max-w-sm mb-5">
             {isTrash
-              ? 'Удалённые закладки сначала попадают сюда, чтобы их можно было вернуть.'
-              : 'Добавьте новую ссылку или измените параметры поиска и фильтров.'}
+              ? tr(
+                  'Удалённые закладки сначала попадают сюда, чтобы их можно было вернуть.',
+                  'Deleted bookmarks appear here first so you can restore them anytime.'
+                )
+              : tr(
+                  'Добавьте новую ссылку или измените параметры поиска и фильтров.',
+                  'Add a new link or adjust your search query and active filters.'
+                )}
           </p>
           {!isTrash && (
             <button
@@ -2031,7 +2054,7 @@ export const BookmarkViews = memo(function BookmarkViews({
               className="h-9 px-4 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               <Plus className="w-4 h-4" />
-              <span>Добавить закладку</span>
+              <span>{tr('Добавить закладку', 'Add Bookmark')}</span>
             </button>
           )}
         </div>
@@ -2056,7 +2079,10 @@ export const BookmarkViews = memo(function BookmarkViews({
               {remainingCount === 0 && duplicateAnalysis.singles.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-[#ECEEF2] dark:border-[#2B2D32]">
                   <div className="text-[12px] font-medium text-[#7A828F] dark:text-[#8E96A4]">
-                    Единичные совпадения по фильтру ({duplicateAnalysis.singles.length})
+                    {tr(
+                      `Единичные совпадения по фильтру (${duplicateAnalysis.singles.length})`,
+                      `Single items matching filter (${duplicateAnalysis.singles.length})`
+                    )}
                   </div>
                   <div className="divide-y divide-[#ECEEF2] dark:divide-[#2B2D32]">
                     {duplicateAnalysis.singles.map((bm) => (
@@ -2204,7 +2230,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                 }
                 className="h-9 px-4 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12.5px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:text-[#181A1F] dark:hover:text-white transition-colors"
               >
-                Показать ещё ({remainingCount})
+                {tr(`Показать ещё (${remainingCount})`, `Show more (${remainingCount})`)}
               </button>
             </div>
           )}

@@ -24,6 +24,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import { api } from '../api';
+import { trStatic, useI18n, type Lang } from '../i18n';
 import type {
   AiSummaryData,
   Bookmark,
@@ -55,21 +56,21 @@ interface YouTubeModalProps {
   onDataChanged: () => void;
 }
 
-const QUALITY_OPTIONS: Array<{ value: VideoQuality; label: string }> = [
+const QUALITY_OPTIONS: Array<{ value: VideoQuality; label: string; labelEn?: string }> = [
   { value: '360', label: '360p' },
   { value: '480', label: '480p' },
-  { value: '720', label: '720p (по умолч.)' },
+  { value: '720', label: '720p (по умолч.)', labelEn: '720p (default)' },
   { value: '1080', label: '1080p' },
-  { value: 'best', label: 'Максимум' },
+  { value: 'best', label: 'Максимум', labelEn: 'Best available' },
 ];
 
-const STAGE_LABELS: Record<VideoDownloadJob['stage'], string> = {
-  probe: 'Анализ видео и субтитров...',
-  downloading: 'Скачивание видео...',
-  merging: 'Сборка MP4 (видео + звук)...',
-  subtitles: 'Загрузка субтитров...',
-  done: 'Готово',
-  error: 'Ошибка загрузки',
+const STAGE_LABELS: Record<VideoDownloadJob['stage'], { ru: string; en: string }> = {
+  probe: { ru: 'Анализ видео и субтитров...', en: 'Analyzing video and subtitles...' },
+  downloading: { ru: 'Скачивание видео...', en: 'Downloading video...' },
+  merging: { ru: 'Сборка MP4 (видео + звук)...', en: 'Merging MP4 (video + audio)...' },
+  subtitles: { ru: 'Загрузка субтитров...', en: 'Downloading subtitles...' },
+  done: { ru: 'Готово', en: 'Done' },
+  error: { ru: 'Ошибка загрузки', en: 'Download failed' },
 };
 
 function formatDuration(totalSeconds: number): string {
@@ -84,9 +85,9 @@ function formatDuration(totalSeconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function formatQualityBadge(q: string): string {
+function formatQualityBadge(q: string, lang: Lang): string {
   if (!q) return '';
-  return q === 'best' ? 'Макс.' : `${q}p`;
+  return q === 'best' ? trStatic('Макс.', 'Max', lang) : `${q}p`;
 }
 
 function parseSavedSummary(raw: string): AiSummaryData | null {
@@ -196,7 +197,7 @@ function renderTextWithTimestamps(
           key={`ts-${keyIdx++}-${match.index}`}
           type="button"
           onClick={() => onSeek(sec)}
-          title={`Перейти к ${ts}`}
+          title={trStatic(`Перейти к ${ts}`, `Jump to ${ts}`)}
           className="inline font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF] hover:underline cursor-pointer"
         >
           {ts}
@@ -224,6 +225,7 @@ export function YouTubeModal({
   onClickTag,
   onDataChanged,
 }: YouTubeModalProps) {
+  const { lang, tr } = useI18n();
   const videoId = useMemo(() => extractYouTubeVideoId(bookmark.url), [bookmark.url]);
   const safeHref = isSafeExternalHref(bookmark.url);
   const hasOfflineVideo = bookmark.video_size > 0;
@@ -491,7 +493,11 @@ export function YouTubeModal({
       const res = await api.startYouTubeDownload(bookmark.id, quality);
       setJob(res.job);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Не удалось запустить загрузку');
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : tr('Не удалось запустить загрузку', 'Failed to start download')
+      );
     } finally {
       setStartingDownload(false);
     }
@@ -507,7 +513,11 @@ export function YouTubeModal({
       onUpdated(updated);
       onDataChanged();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Не удалось удалить файл видео');
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : tr('Не удалось удалить файл видео', 'Failed to delete video file')
+      );
     } finally {
       setDeletingVideo(false);
     }
@@ -519,7 +529,11 @@ export function YouTubeModal({
     try {
       await api.downloadSavedVideo(bookmark.id, bookmark.title);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Не удалось скачать видеофайл');
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : tr('Не удалось скачать видеофайл', 'Failed to download video file')
+      );
     } finally {
       setDownloadingFile(false);
     }
@@ -533,7 +547,11 @@ export function YouTubeModal({
       onUpdated(res.bookmark);
       onDataChanged();
     } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : 'Не удалось создать краткую выжимку');
+      setSummaryError(
+        err instanceof Error
+          ? err.message
+          : tr('Не удалось создать краткую выжимку', 'Failed to generate summary')
+      );
     } finally {
       setSummaryBusy(false);
     }
@@ -547,7 +565,11 @@ export function YouTubeModal({
       onUpdated(updated);
       onDataChanged();
     } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : 'Не удалось удалить выжимку');
+      setSummaryError(
+        err instanceof Error
+          ? err.message
+          : tr('Не удалось удалить выжимку', 'Failed to delete summary')
+      );
     } finally {
       setSummaryBusy(false);
     }
@@ -576,7 +598,7 @@ export function YouTubeModal({
       rel: '0',
       playsinline: '1',
       enablejsapi: '1',
-      hl: 'ru',
+      hl: lang,
     });
     if (typeof window !== 'undefined' && window.location?.origin) {
       params.set('origin', window.location.origin);
@@ -585,7 +607,7 @@ export function YouTubeModal({
       params.set('start', String(embedStartSeconds));
     }
     return `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
-  }, [videoId, embedStartSeconds]);
+  }, [videoId, embedStartSeconds, lang]);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end sm:items-center sm:justify-center sm:p-5">
@@ -610,7 +632,7 @@ export function YouTubeModal({
             </span>
             <div className="min-w-0">
               <div className="text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] truncate">
-                {authorName || 'Видео YouTube'}
+                {authorName || tr('Видео YouTube', 'YouTube Video')}
               </div>
               <div className="text-[11px] text-[#7A828F] dark:text-[#8E96A4] truncate">
                 {bookmark.domain || 'youtube.com'}
@@ -636,8 +658,8 @@ export function YouTubeModal({
                 className="h-8 px-2 sm:px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 bg-[#F4F5F7] dark:bg-[#2A2C31] hover:bg-[#E7E9EE] dark:hover:bg-[#34373E] text-[#181A1F] dark:text-[#F1F3F5] transition-colors cursor-pointer"
                 title={
                   playerMode === 'offline'
-                    ? 'Переключиться на онлайн-плеер YouTube'
-                    : 'Переключиться на скачанное офлайн-видео'
+                    ? tr('Переключиться на онлайн-плеер YouTube', 'Switch to YouTube online player')
+                    : tr('Переключиться на скачанное офлайн-видео', 'Switch to downloaded offline video')
                 }
               >
                 {playerMode === 'offline' ? (
@@ -648,7 +670,7 @@ export function YouTubeModal({
                 ) : (
                   <>
                     <Film className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#4ADE80]" />
-                    <span className="hidden sm:inline">Офлайн-видео</span>
+                    <span className="hidden sm:inline">{tr('Офлайн-видео', 'Offline video')}</span>
                   </>
                 )}
               </button>
@@ -659,7 +681,7 @@ export function YouTubeModal({
                 href={bookmark.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Открыть на YouTube"
+                title={tr('Открыть на YouTube', 'Open on YouTube')}
                 className="h-8 px-2 sm:px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -670,19 +692,19 @@ export function YouTubeModal({
             <button
               type="button"
               onClick={() => onOpenInspector(bookmark)}
-              title="Редактировать свойства и теги"
+              title={tr('Редактировать свойства и теги', 'Edit properties and tags')}
               className="h-8 px-2 sm:px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Свойства</span>
+              <span className="hidden sm:inline">{tr('Свойства', 'Details')}</span>
             </button>
 
             {!bookmark.is_trashed && (
               <button
                 type="button"
                 onClick={handleToggleFavorite}
-                title={bookmark.is_favorite ? 'Убрать из избранного' : 'В избранное'}
-                aria-label={bookmark.is_favorite ? 'Убрать из избранного' : 'В избранное'}
+                title={bookmark.is_favorite ? tr('Убрать из избранного', 'Remove from favorites') : tr('В избранное', 'Add to favorites')}
+                aria-label={bookmark.is_favorite ? tr('Убрать из избранного', 'Remove from favorites') : tr('В избранное', 'Add to favorites')}
                 className={`w-8 h-8 rounded-md flex items-center justify-center hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] transition-colors cursor-pointer ${
                   bookmark.is_favorite ? 'text-[#D97706]' : 'text-[#5F6672] dark:text-[#A1A7B3]'
                 }`}
@@ -694,7 +716,7 @@ export function YouTubeModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть"
+              aria-label={tr('Закрыть', 'Close')}
               className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -750,7 +772,7 @@ export function YouTubeModal({
                         setEmbedStartSeconds(0);
                         setEmbedActive(true);
                       }}
-                      aria-label="Воспроизвести видео"
+                      aria-label={tr('Воспроизвести видео', 'Play video')}
                       className="pointer-events-auto w-16 h-11 sm:w-[74px] sm:h-[52px] rounded-2xl bg-[#FF0000]/92 hover:bg-[#FF0000] text-white flex items-center justify-center shadow-2xl transition-transform hover:scale-105 cursor-pointer"
                     >
                       <Play className="w-7 h-7 fill-white ml-0.5" />
@@ -801,7 +823,7 @@ export function YouTubeModal({
                   <span className="inline-flex items-center gap-1">
                     <Folder className="w-3.5 h-3.5 opacity-75" />
                     <span className="truncate max-w-[160px]">
-                      {collectionTitle || 'Несортированные'}
+                      {collectionTitle || tr('Несортированные', 'Unsorted')}
                     </span>
                   </span>
                 </div>
@@ -830,12 +852,12 @@ export function YouTubeModal({
             <div className="p-3.5 sm:p-4 rounded-xl bg-[#F4F5F7] dark:bg-[#26282C] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                  Описание видео
+                  {tr('Описание видео', 'Video description')}
                 </span>
                 {loadingDetails && (
                   <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#7A828F]">
                     <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Загрузка с YouTube...</span>
+                    <span>{tr('Загрузка с YouTube...', 'Loading from YouTube...')}</span>
                   </span>
                 )}
               </div>
@@ -855,14 +877,14 @@ export function YouTubeModal({
                       onClick={() => setDescExpanded((v) => !v)}
                       className="text-[12.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] cursor-pointer"
                     >
-                      {descExpanded ? 'Свернуть' : 'Ещё'}
+                      {descExpanded ? tr('Свернуть', 'Show less') : tr('Ещё', 'More')}
                     </button>
                   )}
                 </div>
               ) : (
                 !loadingDetails && (
                   <p className="text-[13px] text-[#7A828F] dark:text-[#8E96A4]">
-                    Описание отсутствует.
+                    {tr('Описание отсутствует.', 'No description available.')}
                   </p>
                 )
               )}
@@ -870,7 +892,7 @@ export function YouTubeModal({
               {parsedChapters.length > 0 && (
                 <div className="pt-2.5 border-t border-black/8 dark:border-white/10 space-y-2">
                   <div className="text-[12px] font-semibold text-[#374151] dark:text-[#D1D5DB]">
-                    Эпизоды ({parsedChapters.length}) — нажмите для перехода
+                    {tr(`Эпизоды (${parsedChapters.length}) — нажмите для перехода`, `Chapters (${parsedChapters.length}) — click to jump`)}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {parsedChapters.map((ch, idx) => (
@@ -905,7 +927,9 @@ export function YouTubeModal({
                       <ChevronDown className="w-3.5 h-3.5" />
                     )}
                     <span>
-                      {transcriptOpen ? 'Скрыть расшифровку' : 'Показать расшифровку (субтитры)'}
+                      {transcriptOpen
+                        ? tr('Скрыть расшифровку', 'Hide transcript')
+                        : tr('Показать расшифровку (субтитры)', 'Show transcript (subtitles)')}
                       {details.transcriptLang ? ` · ${details.transcriptLang}` : ''}
                     </span>
                   </button>
@@ -925,7 +949,7 @@ export function YouTubeModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
                     <Sparkles className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
-                    <span>Краткая выжимка (TL;DR)</span>
+                    <span>{tr('Краткая выжимка (TL;DR)', 'AI Summary (TL;DR)')}</span>
                     {savedSummary?.model && (
                       <span className="text-[11px] font-normal text-[#7A828F] dark:text-[#8E96A4]">
                         · {savedSummary.model}
@@ -945,7 +969,7 @@ export function YouTubeModal({
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
-                        <span>{summaryCopied ? 'Скопировано' : 'Копировать'}</span>
+                        <span>{summaryCopied ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                       </button>
                     )}
 
@@ -965,10 +989,10 @@ export function YouTubeModal({
                         )}
                         <span>
                           {summaryBusy
-                            ? 'Генерация...'
+                            ? tr('Генерация...', 'Generating...')
                             : savedSummary
-                              ? 'Обновить'
-                              : 'Создать TL;DR'}
+                              ? tr('Обновить', 'Regenerate')
+                              : tr('Создать TL;DR', 'Generate TL;DR')}
                         </span>
                       </button>
                     )}
@@ -978,8 +1002,8 @@ export function YouTubeModal({
                         type="button"
                         disabled={summaryBusy}
                         onClick={handleDeleteSummary}
-                        title="Удалить выжимку"
-                        aria-label="Удалить выжимку"
+                        title={tr('Удалить выжимку', 'Delete summary')}
+                        aria-label={tr('Удалить выжимку', 'Delete summary')}
                         className="w-7 h-7 rounded-md text-[#7A828F] hover:text-red-500 flex items-center justify-center cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1009,7 +1033,10 @@ export function YouTubeModal({
                   </div>
                 ) : (
                   <p className="text-[12.5px] text-[#5F6672] dark:text-[#A1A7B3]">
-                    Выжимка ещё не создана — нажмите «Создать TL;DR», чтобы получить главные тезисы ролика.
+                    {tr(
+                      'Выжимка ещё не создана — нажмите «Создать TL;DR», чтобы получить главные тезисы ролика.',
+                      'No summary yet — click "Generate TL;DR" to extract key takeaways from this video.'
+                    )}
                   </p>
                 )}
               </section>
@@ -1019,7 +1046,7 @@ export function YouTubeModal({
             {bookmark.note && (
               <div className="p-3.5 rounded-xl bg-[#FEFCE8] dark:bg-[#2F2B1A] border border-[#FDE68A]/70 dark:border-[#6B5B1E]/50 space-y-1">
                 <div className="text-[11.5px] font-semibold uppercase tracking-wide text-[#92400E] dark:text-[#FCD34D]">
-                  Личная заметка
+                  {tr('Личная заметка', 'Personal note')}
                 </div>
                 <p className="text-[13.5px] text-[#374151] dark:text-[#E5E7EB] whitespace-pre-wrap leading-relaxed">
                   {renderTextWithTimestamps(bookmark.note, handleSeekTo)}
@@ -1039,18 +1066,23 @@ export function YouTubeModal({
                   <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex flex-wrap items-center gap-1.5">
                       <span>
-                        {hasOfflineVideo ? 'Видео сохранено офлайн' : 'Сохранение видео (yt-dlp)'}
+                        {hasOfflineVideo
+                          ? tr('Видео сохранено офлайн', 'Video saved offline')
+                          : tr('Сохранение видео (yt-dlp)', 'Save video offline (yt-dlp)')}
                       </span>
                       {hasOfflineVideo && (
                         <span className="text-[11.5px] font-medium text-[#15803D] dark:text-[#4ADE80] tabular-nums">
-                          {formatQualityBadge(bookmark.video_quality)}
+                          {formatQualityBadge(bookmark.video_quality, lang)}
                           {bookmark.video_quality ? ' · ' : ''}
                           {formatBytes(bookmark.video_size)}
                         </span>
                       )}
                     </div>
                     <div className="text-[11.5px] text-[#6B7280] dark:text-[#9CA3AF]">
-                      Официальные субтитры, а при их отсутствии — автосубтитры на языке оригинала
+                      {tr(
+                        'Официальные субтитры, а при их отсутствии — автосубтитры на языке оригинала',
+                        'Official subtitles when available, otherwise original-language auto-captions'
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1058,9 +1090,9 @@ export function YouTubeModal({
                 {/* Quality Selector + Download via yt-dlp */}
                 <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 text-[12px] text-[#5F6672] dark:text-[#A1A7B3] flex-1 sm:flex-initial min-w-[145px]">
-                    <span className="shrink-0">Качество:</span>
+                    <span className="shrink-0">{tr('Качество:', 'Quality:')}</span>
                     <select
-                      aria-label="Качество видео"
+                      aria-label={tr('Качество видео', 'Video quality')}
                       value={quality}
                       disabled={isJobRunning || startingDownload}
                       onChange={(e) => setQuality(e.target.value as VideoQuality)}
@@ -1068,7 +1100,7 @@ export function YouTubeModal({
                     >
                       {QUALITY_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
-                          {opt.label}
+                          {lang === 'en' && opt.labelEn ? opt.labelEn : opt.label}
                         </option>
                       ))}
                     </select>
@@ -1089,10 +1121,10 @@ export function YouTubeModal({
                     )}
                     <span>
                       {isJobRunning
-                        ? 'Сохранение...'
+                        ? tr('Сохранение...', 'Saving...')
                         : hasOfflineVideo
-                          ? 'Перескачать'
-                          : 'Скачать видео'}
+                          ? tr('Перескачать', 'Re-download')
+                          : tr('Скачать видео', 'Download video')}
                     </span>
                   </button>
 
@@ -1102,7 +1134,7 @@ export function YouTubeModal({
                         type="button"
                         disabled={downloadingFile}
                         onClick={handleDownloadMp4ToDevice}
-                        title="Скачать MP4-файл на устройство"
+                        title={tr('Скачать MP4-файл на устройство', 'Download MP4 file to device')}
                         className="h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
                       >
                         {downloadingFile ? (
@@ -1117,8 +1149,8 @@ export function YouTubeModal({
                         type="button"
                         disabled={deletingVideo || isJobRunning}
                         onClick={handleDeleteVideo}
-                        title="Удалить сохранённое видео с сервера"
-                        aria-label="Удалить сохранённое видео"
+                        title={tr('Удалить сохранённое видео с сервера', 'Delete saved video from server')}
+                        aria-label={tr('Удалить сохранённое видео', 'Delete saved video')}
                         className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white dark:bg-[#1E1F23] border border-[#D4DCE6] dark:border-[#383B42] hover:border-red-500 text-[#5F6672] hover:text-red-600 dark:text-[#A1A7B3] dark:hover:text-red-400 inline-flex items-center justify-center disabled:opacity-60 cursor-pointer"
                       >
                         {deletingVideo ? (
@@ -1137,12 +1169,14 @@ export function YouTubeModal({
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between gap-2 text-[12px] text-[#374151] dark:text-[#D1D5DB]">
                     <span className="truncate">
-                      {job.message || STAGE_LABELS[job.stage] || 'Обработка...'}
+                      {job.message ||
+                        (STAGE_LABELS[job.stage] ? STAGE_LABELS[job.stage][lang] : '') ||
+                        tr('Обработка...', 'Processing...')}
                     </span>
                     <span className="tabular-nums font-medium shrink-0">
                       {job.progress}%
                       {job.speed ? ` · ${job.speed}` : ''}
-                      {job.eta ? ` · остал. ${job.eta}` : ''}
+                      {job.eta ? ` · ${tr('остал.', 'ETA')} ${job.eta}` : ''}
                     </span>
                   </div>
                   <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
@@ -1159,7 +1193,7 @@ export function YouTubeModal({
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3]">
                   <span className="inline-flex items-center gap-1 font-medium text-[#374151] dark:text-[#D1D5DB]">
                     <Subtitles className="w-3.5 h-3.5" />
-                    <span>Субтитры:</span>
+                    <span>{tr('Субтитры:', 'Subtitles:')}</span>
                   </span>
                   {bookmark.video_subtitles.map((sub) => (
                     <span
@@ -1167,7 +1201,7 @@ export function YouTubeModal({
                       className="px-2 py-0.5 rounded bg-white dark:bg-[#1E1F23] border border-[#E2E5EB] dark:border-[#34373E] text-[#181A1F] dark:text-[#E5E7EB]"
                     >
                       {sub.label}
-                      {sub.isAuto ? ' (авто-оригинал)' : ''}
+                      {sub.isAuto ? tr(' (авто-оригинал)', ' (auto-generated)') : ''}
                     </span>
                   ))}
                 </div>
@@ -1175,7 +1209,15 @@ export function YouTubeModal({
 
               {ytAvailable === false && (
                 <div className="text-[12px] text-[#B45309] dark:text-[#FBBF24]">
-                  Бинарный файл <code className="font-mono">yt-dlp</code> не найден в текущем окружении. В готовом Docker-образе Dropkeep он подключается автоматически.
+                  {lang === 'en' ? (
+                    <>
+                      The <code className="font-mono">yt-dlp</code> binary was not found in the current environment. In the official Dropkeep Docker image, it is bundled automatically.
+                    </>
+                  ) : (
+                    <>
+                      Бинарный файл <code className="font-mono">yt-dlp</code> не найден в текущем окружении. В готовом Docker-образе Dropkeep он подключается автоматически.
+                    </>
+                  )}
                 </div>
               )}
 

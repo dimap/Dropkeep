@@ -28,6 +28,8 @@ import type {
   YouTubeVideoDetails,
 } from './types';
 
+import { getCurrentLang, trStatic } from './i18n';
+
 // Keep session token strictly in memory (never in localStorage/sessionStorage)
 let authToken = '';
 
@@ -45,13 +47,14 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
   headers.set('X-Requested-With', 'dropkeep');
+  headers.set('X-Dropkeep-Lang', getCurrentLang());
   if (authToken) {
     headers.set('Authorization', `Bearer ${authToken}`);
   }
 
   const res = await fetch(url, { ...options, headers, credentials: 'include' });
   if (!res.ok) {
-    let message = `Ошибка запроса (${res.status})`;
+    let message = trStatic(`Ошибка запроса (${res.status})`, `Request failed (${res.status})`);
     try {
       const data = (await res.json()) as { error?: string };
       if (data.error) message = data.error;
@@ -226,7 +229,7 @@ export const api = {
       credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error('Не удалось загрузить офлайн-копию');
+      throw new Error(trStatic('Не удалось загрузить офлайн-копию', 'Failed to load offline copy'));
     }
     const formatHeader = (res.headers.get('X-Snapshot-Format') || '').toLowerCase();
     const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
@@ -245,7 +248,7 @@ export const api = {
       credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error('Не удалось загрузить офлайн-копию');
+      throw new Error(trStatic('Не удалось загрузить офлайн-копию', 'Failed to load offline copy'));
     }
     return await res.arrayBuffer();
   },
@@ -259,7 +262,7 @@ export const api = {
       credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error('Не удалось скачать офлайн-копию');
+      throw new Error(trStatic('Не удалось скачать офлайн-копию', 'Failed to download offline copy'));
     }
     const formatHeader = (res.headers.get('X-Snapshot-Format') || '').toLowerCase();
     const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
@@ -311,7 +314,7 @@ export const api = {
       }
     );
     if (!res.ok) {
-      throw new Error('Не удалось загрузить субтитры');
+      throw new Error(trStatic('Не удалось загрузить субтитры', 'Failed to load subtitles'));
     }
     return await res.text();
   },
@@ -325,7 +328,7 @@ export const api = {
       credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error('Не удалось скачать сохранённое видео');
+      throw new Error(trStatic('Не удалось скачать сохранённое видео', 'Failed to download saved video'));
     }
     const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
     const ext = contentType.includes('webm')
@@ -489,7 +492,7 @@ export const api = {
       body: buffer,
     });
     if (!res.ok) {
-      let message = `Ошибка импорта архива (${res.status})`;
+      let message = trStatic(`Ошибка импорта архива (${res.status})`, `Archive import failed (${res.status})`);
       try {
         const data = (await res.json()) as { error?: string };
         if (data.error) message = data.error;
@@ -515,7 +518,7 @@ export const api = {
       headers,
       credentials: 'include',
     });
-    if (!res.ok) throw new Error('Не удалось выполнить экспорт');
+    if (!res.ok) throw new Error(trStatic('Не удалось выполнить экспорт', 'Failed to export bookmarks'));
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -541,7 +544,7 @@ export const api = {
       headers,
       credentials: 'include',
     });
-    if (!res.ok) throw new Error('Не удалось скачать архив расширения');
+    if (!res.ok) throw new Error(trStatic('Не удалось скачать архив расширения', 'Failed to download browser extension archive'));
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

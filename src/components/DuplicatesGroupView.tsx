@@ -17,6 +17,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
+import { useI18n, pluralRuEn, type Lang } from '../i18n';
 import type { Bookmark } from '../types';
 import type { DuplicateGroup } from '../utils/duplicates';
 import {
@@ -41,12 +42,8 @@ interface DuplicatesGroupViewProps {
   onClickTag: (tag: string) => void;
 }
 
-function formatCopiesLabel(count: number): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${count} копия`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} копии`;
-  return `${count} копий`;
+function formatCopiesLabel(count: number, lang: Lang): string {
+  return `${count} ${pluralRuEn(count, 'копия', 'копии', 'копий', 'copy', 'copies', lang)}`;
 }
 
 export const DuplicatesGroupView = memo(function DuplicatesGroupView({
@@ -62,6 +59,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
   onTrashBookmark,
   onClickTag,
 }: DuplicatesGroupViewProps) {
+  const { lang, tr } = useI18n();
   const totalCopies = groups.reduce((sum, g) => sum + g.items.length, 0);
   const allExtraIds = groups.flatMap((g) => g.extraIds);
   const allExtrasSelected =
@@ -73,21 +71,21 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
       <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border border-[#E6E8EC] dark:border-[#2E3138] bg-[#FAFBFD] dark:bg-[#1D1E22] text-[12.5px]">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#5F6672] dark:text-[#A1A7B3] tabular-nums">
           <span>
-            Групп с одинаковыми ссылками:{' '}
+            {tr('Групп с одинаковыми ссылками:', 'Duplicate URL groups:')}{' '}
             <strong className="font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
               {groups.length}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            Всего копий:{' '}
+            {tr('Всего копий:', 'Total copies:')}{' '}
             <strong className="font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
               {totalCopies}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            Лишних:{' '}
+            {tr('Лишних:', 'Extra copies:')}{' '}
             <strong className="font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
               {allExtraIds.length}
             </strong>
@@ -98,14 +96,17 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
           <button
             type="button"
             onClick={() => onSetIdsSelected(allExtraIds, !allExtrasSelected)}
-            title="Оставить самую полную копию в каждой группе и выделить остальные для удаления"
+            title={tr(
+              'Оставить самую полную копию в каждой группе и выделить остальные для удаления',
+              'Keep the fullest copy in each group and select the extras for removal'
+            )}
             className="h-7 px-3 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] bg-white dark:bg-[#26282C] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
             <span>
               {allExtrasSelected
-                ? 'Снять выделение с лишних'
-                : `Выбрать все лишние (${allExtraIds.length})`}
+                ? tr('Снять выделение с лишних', 'Deselect extras')
+                : tr(`Выбрать все лишние (${allExtraIds.length})`, `Select all extras (${allExtraIds.length})`)}
             </span>
           </button>
         )}
@@ -151,7 +152,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                         {group.title}
                       </h3>
                       <span className="text-[12px] font-medium tabular-nums text-[#0B72E7] dark:text-[#58A6FF] whitespace-nowrap shrink-0">
-                        {formatCopiesLabel(group.items.length)}
+                        {formatCopiesLabel(group.items.length, lang)}
                       </span>
                     </div>
 
@@ -178,11 +179,11 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
 
                       {hasAnyDifferences ? (
                         <span className="text-[#B45309] dark:text-[#FBBF24] font-medium">
-                          Отличаются: {group.diffLabels.join(', ')}
+                          {tr('Отличаются:', 'Differences:')} {group.diffLabels.join(', ')}
                         </span>
                       ) : (
                         <span className="text-[#7A828F] dark:text-[#8E96A4]">
-                          Копии полностью совпадают
+                          {tr('Копии полностью совпадают', 'All copies match identically')}
                         </span>
                       )}
                     </div>
@@ -206,8 +207,8 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                     )}
                     <span>
                       {groupExtrasSelected
-                        ? 'Лишние выбраны'
-                        : `Выбрать лишние (${group.extraIds.length})`}
+                        ? tr('Лишние выбраны', 'Extras selected')
+                        : tr(`Выбрать лишние (${group.extraIds.length})`, `Select extras (${group.extraIds.length})`)}
                     </span>
                   </button>
                 )}
@@ -243,7 +244,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                           e.stopPropagation();
                           onToggleSelectId(bm.id);
                         }}
-                        aria-label="Выбрать копию"
+                        aria-label={tr('Выбрать копию', 'Select copy')}
                         className={`mt-0.5 shrink-0 transition-colors cursor-pointer ${
                           isSelected
                             ? 'text-[#0B72E7] dark:text-[#58A6FF]'
@@ -272,17 +273,17 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
 
                           {bm.is_favorite && (
                             <span
-                              title="В избранном"
+                              title={tr('В избранном', 'Favorite')}
                               className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#D97706] dark:text-[#FBBF24] shrink-0"
                             >
                               <Star className="w-3.5 h-3.5" fill="currentColor" />
-                              {group.diffFlags.favoriteDiffers && <span>Избранное</span>}
+                              {group.diffFlags.favoriteDiffers && <span>{tr('Избранное', 'Favorite')}</span>}
                             </span>
                           )}
 
                           {item.isRecommendedKeep && (
                             <span className="text-[11.5px] font-medium text-[#15803D] dark:text-[#4ADE80] whitespace-nowrap shrink-0">
-                              Лучшая копия
+                              {tr('Лучшая копия', 'Best copy')}
                             </span>
                           )}
 
@@ -312,7 +313,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                               className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline whitespace-nowrap shrink-0"
                             >
                               <Globe className="w-3 h-3 shrink-0" />
-                              <span>Через прокси</span>
+                              <span>{tr('Через прокси', 'Via proxy')}</span>
                             </a>
                           )}
                         </div>
@@ -347,7 +348,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                                 >
                                   <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
                                   <span className="tabular-nums">
-                                    Офлайн-копия ({formatBytes(bm.snapshot_size)})
+                                    {tr('Офлайн-копия', 'Offline copy')} ({formatBytes(bm.snapshot_size)})
                                   </span>
                                 </button>
                               )}
@@ -355,13 +356,13 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                                 <span className="inline-flex items-center gap-1 font-medium text-[#16A34A] dark:text-[#4ADE80] whitespace-nowrap">
                                   <Film className="w-3.5 h-3.5 shrink-0" />
                                   <span className="tabular-nums">
-                                    Видео ({formatBytes(bm.video_size)})
+                                    {tr('Видео', 'Video')} ({formatBytes(bm.video_size)})
                                   </span>
                                 </span>
                               )}
                               {!item.hasSnapshot && !item.hasVideo && (
                                 <span className="text-[#8B929E] dark:text-[#747B88] italic whitespace-nowrap">
-                                  нет офлайн-копии
+                                  {tr('нет офлайн-копии', 'no offline copy')}
                                 </span>
                               )}
                             </span>
@@ -379,11 +380,14 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                               <Highlighter className="w-3.5 h-3.5 shrink-0" />
                               {item.highlightCount > 0 ? (
                                 <span className="truncate max-w-[320px]">
-                                  <span className="tabular-nums">{item.highlightCount} цит.</span>
+                                  <span className="tabular-nums">
+                                    {item.highlightCount}{' '}
+                                    {pluralRuEn(item.highlightCount, 'цитата', 'цитаты', 'цитат', 'highlight', 'highlights', lang)}
+                                  </span>
                                   {bm.highlights[0]?.text ? ` · «${bm.highlights[0].text}»` : ''}
                                 </span>
                               ) : (
-                                <span>нет цитат</span>
+                                <span>{tr('нет цитат', 'no highlights')}</span>
                               )}
                             </span>
                           )}
@@ -394,7 +398,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                               <Tag className="w-3.5 h-3.5 shrink-0 text-[#7A828F] dark:text-[#8E96A4]" />
                               {bm.tags.length === 0 ? (
                                 <span className="text-[#8B929E] dark:text-[#747B88] italic">
-                                  без тегов
+                                  {tr('без тегов', 'no tags')}
                                 </span>
                               ) : (
                                 <>
@@ -402,7 +406,10 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                                     <button
                                       key={`u-${t}`}
                                       type="button"
-                                      title="Отличающийся тег (нет в других копиях)"
+                                      title={tr(
+                                        'Отличающийся тег (нет в других копиях)',
+                                        'Unique tag (not on other copies)'
+                                      )}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onClickTag(t);
@@ -416,7 +423,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                                     <button
                                       key={`s-${t}`}
                                       type="button"
-                                      title="Общий тег во всех копиях"
+                                      title={tr('Общий тег во всех копиях', 'Shared tag across copies')}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onClickTag(t);
@@ -445,7 +452,7 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                             {item.hasNote ? (
                               <span className="line-clamp-2">{bm.note}</span>
                             ) : (
-                              <span>нет заметки</span>
+                              <span>{tr('нет заметки', 'no note')}</span>
                             )}
                           </div>
                         )}
@@ -461,8 +468,8 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                             href={bm.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Открыть сайт"
-                            aria-label="Открыть сайт"
+                            title={tr('Открыть сайт', 'Open link')}
+                            aria-label={tr('Открыть сайт', 'Open link')}
                             className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] hover:text-[#181A1F] dark:hover:text-white transition-colors"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -471,8 +478,8 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                         <button
                           type="button"
                           onClick={() => onEditBookmark(bm)}
-                          title="Редактировать"
-                          aria-label="Редактировать"
+                          title={tr('Редактировать', 'Edit')}
+                          aria-label={tr('Редактировать', 'Edit')}
                           className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#32353B] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -480,8 +487,8 @@ export const DuplicatesGroupView = memo(function DuplicatesGroupView({
                         <button
                           type="button"
                           onClick={() => onTrashBookmark(bm)}
-                          title="Удалить эту копию в корзину"
-                          aria-label="Удалить эту копию в корзину"
+                          title={tr('Удалить эту копию в корзину', 'Move this copy to Trash')}
+                          aria-label={tr('Удалить эту копию в корзину', 'Move this copy to Trash')}
                           className="w-7 h-7 rounded flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-red-500/15 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

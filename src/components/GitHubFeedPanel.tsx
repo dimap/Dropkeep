@@ -18,6 +18,7 @@ import {
   Tag,
   X,
 } from 'lucide-react';
+import { useI18n, type Lang } from '../i18n';
 import type {
   Bookmark,
   GitHubReleaseItem,
@@ -68,15 +69,19 @@ interface GitHubFeedPanelProps {
   onClose: () => void;
 }
 
-const COMPACT_NUMBER_FMT = new Intl.NumberFormat('ru-RU', {
+const COMPACT_NUMBER_FMT_RU = new Intl.NumberFormat('ru-RU', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+const COMPACT_NUMBER_FMT_EN = new Intl.NumberFormat('en-US', {
   notation: 'compact',
   maximumFractionDigits: 1,
 });
 
-function formatCompactCount(val: number): string {
+function formatCompactCount(val: number, lang: Lang): string {
   if (!Number.isFinite(val) || val <= 0) return '0';
   if (val < 1000) return String(val);
-  return COMPACT_NUMBER_FMT.format(val);
+  return (lang === 'en' ? COMPACT_NUMBER_FMT_EN : COMPACT_NUMBER_FMT_RU).format(val);
 }
 
 function getRepoAvatarSrc(owner: string, avatarUrl?: string): string {
@@ -129,6 +134,7 @@ function RepoAvatar({
 }
 
 function CollapsibleChangelog({ body }: { body: string }) {
+  const { tr } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [isVisuallyClamped, setIsVisuallyClamped] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -169,7 +175,7 @@ function CollapsibleChangelog({ body }: { body: string }) {
   if (!fullText) {
     return (
       <p className="text-[12px] italic text-[#8B929E] dark:text-[#747B88]">
-        Описание релиза не указано
+        {tr('Описание релиза не указано', 'No release notes provided')}
       </p>
     );
   }
@@ -196,15 +202,15 @@ function CollapsibleChangelog({ body }: { body: string }) {
           {expanded ? (
             <>
               <ChevronUp className="w-3.5 h-3.5" />
-              <span>Свернуть</span>
+              <span>{tr('Свернуть', 'Show less')}</span>
             </>
           ) : (
             <>
               <ChevronDown className="w-3.5 h-3.5" />
               <span className="tabular-nums">
                 {hiddenLines > 0
-                  ? `Показать полностью (ещё ${hiddenLines} строк)`
-                  : 'Показать полностью'}
+                  ? tr(`Показать полностью (ещё ${hiddenLines} строк)`, `Show all (${hiddenLines} more lines)`)
+                  : tr('Показать полностью', 'Show all')}
               </span>
             </>
           )}
@@ -227,6 +233,7 @@ function ReleaseCard({
   onSelectBookmarkById: (bookmarkId: string) => void;
   onMarkReleaseRead: (releaseId: string, isRead: boolean) => void;
 }) {
+  const { tr } = useI18n();
   const safeReleaseHref = isSafeExternalHref(release.url);
   const formattedDate = formatShortDate(release.published_at);
   const showDistinctTitle =
@@ -250,7 +257,7 @@ function ReleaseCard({
             <div className="flex items-center gap-2 min-w-0">
               {!release.is_read && (
                 <span
-                  title="Непрочитанный релиз"
+                  title={tr('Непрочитанный релиз', 'Unread release')}
                   className="w-2 h-2 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF] shrink-0"
                 />
               )}
@@ -275,7 +282,7 @@ function ReleaseCard({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
             {!showRepoHeader && !release.is_read && (
               <span
-                title="Непрочитанный релиз"
+                title={tr('Непрочитанный релиз', 'Unread release')}
                 className="w-2 h-2 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF] shrink-0"
               />
             )}
@@ -305,8 +312,16 @@ function ReleaseCard({
           <button
             type="button"
             onClick={() => onMarkReleaseRead(release.id, !release.is_read)}
-            title={release.is_read ? 'Отметить непрочитанным' : 'Отметить прочитанным'}
-            aria-label={release.is_read ? 'Отметить непрочитанным' : 'Отметить прочитанным'}
+            title={
+              release.is_read
+                ? tr('Отметить непрочитанным', 'Mark as unread')
+                : tr('Отметить прочитанным', 'Mark as read')
+            }
+            aria-label={
+              release.is_read
+                ? tr('Отметить непрочитанным', 'Mark as unread')
+                : tr('Отметить прочитанным', 'Mark as read')
+            }
             className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
               release.is_read
                 ? 'text-[#8B929E] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white'
@@ -321,8 +336,8 @@ function ReleaseCard({
               href={release.url}
               target="_blank"
               rel="noopener noreferrer"
-              title="Открыть релиз на GitHub"
-              aria-label="Открыть релиз на GitHub"
+              title={tr('Открыть релиз на GitHub', 'Open release on GitHub')}
+              aria-label={tr('Открыть релиз на GitHub', 'Open release on GitHub')}
               className="w-7 h-7 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
@@ -380,6 +395,7 @@ export function GitHubFeedPanel({
   onClickTag,
   onClose,
 }: GitHubFeedPanelProps) {
+  const { lang, tr } = useI18n();
   const isDesktop = useIsDesktopViewport(1024);
   const [olderReleasesExpanded, setOlderReleasesExpanded] = useState(false);
 
@@ -420,7 +436,9 @@ export function GitHubFeedPanel({
     const metaSegments: string[] = [];
     if (activeRepo?.language) metaSegments.push(activeRepo.language);
     if (activeRepo?.license) metaSegments.push(activeRepo.license);
-    if (activeRepo?.pushed_at) metaSegments.push(`Обновлён ${formatShortDate(activeRepo.pushed_at)}`);
+    if (activeRepo?.pushed_at) {
+      metaSegments.push(`${tr('Обновлён', 'Updated')} ${formatShortDate(activeRepo.pushed_at)}`);
+    }
 
     const latestRelease = projectReleases[0] || null;
     const olderReleases = projectReleases.slice(1);
@@ -448,7 +466,7 @@ export function GitHubFeedPanel({
             className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer min-w-0"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span className="truncate">Все релизы</span>
+            <span className="truncate">{tr('Все релизы', 'All releases')}</span>
             {totalUnread > 0 && (
               <span className="text-[11.5px] tabular-nums text-[#0B72E7] dark:text-[#58A6FF] font-semibold">
                 ({totalUnread})
@@ -459,7 +477,7 @@ export function GitHubFeedPanel({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть панель GitHub"
+            aria-label={tr('Закрыть панель GitHub', 'Close GitHub panel')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -509,13 +527,13 @@ export function GitHubFeedPanel({
               {activeRepo && activeRepo.stars > 0 && (
                 <span className="inline-flex items-center gap-1 tabular-nums text-[#181A1F] dark:text-[#F1F3F5] font-medium">
                   <Star className="w-3.5 h-3.5 text-[#D97706]" />
-                  <span>{formatCompactCount(activeRepo.stars)}</span>
+                  <span>{formatCompactCount(activeRepo.stars, lang)}</span>
                 </span>
               )}
               {activeRepo && activeRepo.forks > 0 && (
                 <span className="inline-flex items-center gap-1 tabular-nums">
                   <GitFork className="w-3.5 h-3.5" />
-                  <span>{formatCompactCount(activeRepo.forks)}</span>
+                  <span>{formatCompactCount(activeRepo.forks, lang)}</span>
                 </span>
               )}
               {metaSegments.map((seg) => (
@@ -572,7 +590,7 @@ export function GitHubFeedPanel({
                 className="h-7 sm:h-7.5 px-2 sm:px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] sm:text-[12px] font-medium inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>Редактировать</span>
+                <span>{tr('Редактировать', 'Edit')}</span>
               </button>
 
               {safeRepoHref && (
@@ -596,7 +614,7 @@ export function GitHubFeedPanel({
                   className="h-7 sm:h-7.5 px-1.5 sm:px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[11.5px] sm:text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <Globe className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span>Сайт</span>
+                  <span>{tr('Сайт', 'Website')}</span>
                 </a>
               )}
 
@@ -604,13 +622,13 @@ export function GitHubFeedPanel({
                 type="button"
                 disabled={singleSyncing || loadingRepoDetails}
                 onClick={() => onSyncSingleRepo(selectedBookmark)}
-                title="Обновить информацию и релизы"
+                title={tr('Обновить информацию и релизы', 'Refresh info and releases')}
                 className="h-7 sm:h-7.5 px-1.5 sm:px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[11.5px] sm:text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-55 cursor-pointer"
               >
                 <RefreshCw
                   className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${singleSyncing || loadingRepoDetails ? 'animate-spin' : ''}`}
                 />
-                <span>Обновить</span>
+                <span>{tr('Обновить', 'Refresh')}</span>
               </button>
             </div>
           </div>
@@ -619,11 +637,11 @@ export function GitHubFeedPanel({
           <div className="px-4 py-2.5 border-b border-[#ECEEF2] dark:border-[#2B2D32] flex items-center justify-between gap-2 bg-[#FAFBFD] dark:bg-[#191B1F]">
             <div className="flex items-center gap-2">
               <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5F6672] dark:text-[#8E96A4]">
-                Последний релиз
+                {tr('Последний релиз', 'Latest release')}
               </span>
               {repoUnreadCount > 0 && (
                 <span className="text-[11.5px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]">
-                  {repoUnreadCount} новых
+                  {repoUnreadCount} {tr('новых', 'unread')}
                 </span>
               )}
             </div>
@@ -635,7 +653,7 @@ export function GitHubFeedPanel({
                 className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
-                <span>Прочитать все</span>
+                <span>{tr('Прочитать все', 'Mark all read')}</span>
               </button>
             )}
           </div>
@@ -644,15 +662,18 @@ export function GitHubFeedPanel({
           {loadingRepoDetails && projectReleases.length === 0 ? (
             <div className="py-14 flex flex-col items-center justify-center gap-2 text-[13px] text-[#7A828F] dark:text-[#8E96A4]">
               <Loader2 className="w-5 h-5 animate-spin text-[#0B72E7]" />
-              <span>Загрузка релизов из GitHub...</span>
+              <span>{tr('Загрузка релизов из GitHub...', 'Loading releases from GitHub...')}</span>
             </div>
           ) : !latestRelease ? (
             <div className="px-6 py-12 text-center space-y-2.5">
               <p className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
-                У этого репозитория нет опубликованных релизов
+                {tr('У этого репозитория нет опубликованных релизов', 'This repository has no published releases')}
               </p>
               <p className="text-[12.5px] text-[#7A828F] dark:text-[#8E96A4]">
-                GitHub Releases и теги не найдены или ещё не проверялись.
+                {tr(
+                  'GitHub Releases и теги не найдены или ещё не проверялись.',
+                  'No GitHub Releases or tags were found, or it has not been checked yet.'
+                )}
               </p>
               <button
                 type="button"
@@ -661,7 +682,7 @@ export function GitHubFeedPanel({
                 className="mt-1 h-8 px-3 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${singleSyncing ? 'animate-spin' : ''}`} />
-                <span>Проверить снова</span>
+                <span>{tr('Проверить снова', 'Check again')}</span>
               </button>
             </div>
           ) : (
@@ -682,10 +703,10 @@ export function GitHubFeedPanel({
                     className="w-full px-4 py-2.5 border-b border-[#ECEEF2] dark:border-[#2B2D32] bg-[#FAFBFD] dark:bg-[#191B1F] hover:bg-[#F3F5F8] dark:hover:bg-[#23252A] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[#5F6672] dark:text-[#C4C9D4] transition-colors cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2 tabular-nums">
-                      <span>Предыдущие релизы ({olderReleases.length})</span>
+                      <span>{tr(`Предыдущие релизы (${olderReleases.length})`, `Previous releases (${olderReleases.length})`)}</span>
                       {olderUnreadCount > 0 && (
                         <span className="text-[11.5px] font-semibold text-[#0B72E7] dark:text-[#58A6FF]">
-                          +{olderUnreadCount} новых
+                          +{olderUnreadCount} {tr('новых', 'unread')}
                         </span>
                       )}
                     </span>
@@ -744,7 +765,7 @@ export function GitHubFeedPanel({
         <div className="flex items-center gap-2 min-w-0">
           <Github className="w-4 h-4 text-[#181A1F] dark:text-[#F1F3F5] shrink-0" />
           <span className="text-[14px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] truncate">
-            Релизы GitHub
+            {tr('Релизы GitHub', 'GitHub Releases')}
           </span>
           {totalUnread > 0 && (
             <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF] shrink-0">
@@ -759,7 +780,7 @@ export function GitHubFeedPanel({
             <button
               type="button"
               onClick={onCancelSync}
-              title="Остановить проверку"
+              title={tr('Остановить проверку', 'Stop sync')}
               className="h-8 px-2.5 rounded-md bg-[#F4F5F7] dark:bg-[#2A2C31] text-[12px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:text-red-600 inline-flex items-center gap-1.5 tabular-nums cursor-pointer"
             >
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0B72E7]" />
@@ -773,11 +794,11 @@ export function GitHubFeedPanel({
               type="button"
               disabled={trackedRepoCount === 0}
               onClick={onSyncAll}
-              title="Проверить новые релизы по всем репозиториям"
+              title={tr('Проверить новые релизы по всем репозиториям', 'Check new releases across all repositories')}
               className="h-8 px-2.5 rounded-md text-[12.5px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Обновить</span>
+              <span>{tr('Обновить', 'Refresh')}</span>
             </button>
           )}
 
@@ -785,8 +806,8 @@ export function GitHubFeedPanel({
             <button
               type="button"
               onClick={() => onMarkAllRead()}
-              title="Отметить все релизы прочитанными"
-              aria-label="Отметить все релизы прочитанными"
+              title={tr('Отметить все релизы прочитанными', 'Mark all releases as read')}
+              aria-label={tr('Отметить все релизы прочитанными', 'Mark all releases as read')}
               className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] transition-colors cursor-pointer"
             >
               <CheckCheck className="w-4 h-4" />
@@ -796,7 +817,7 @@ export function GitHubFeedPanel({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть панель GitHub"
+            aria-label={tr('Закрыть панель GitHub', 'Close GitHub panel')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -817,7 +838,7 @@ export function GitHubFeedPanel({
                   : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
               }`}
             >
-              Все
+              {tr('Все', 'All')}
             </button>
             <button
               type="button"
@@ -828,12 +849,13 @@ export function GitHubFeedPanel({
                   : 'text-[#5F6672] dark:text-[#9CA3AF] hover:text-[#181A1F] dark:hover:text-white'
               }`}
             >
-              Непрочитанные{activeUnreadForKind > 0 ? ` (${activeUnreadForKind})` : ''}
+              {tr('Непрочитанные', 'Unread')}
+              {activeUnreadForKind > 0 ? ` (${activeUnreadForKind})` : ''}
             </button>
           </div>
 
           <span className="text-[11.5px] tabular-nums text-[#7A828F] dark:text-[#8E96A4]">
-            Репозиториев: {trackedRepoCount}
+            {tr('Репозиториев:', 'Repositories:')} {trackedRepoCount}
           </span>
         </div>
 
@@ -841,9 +863,21 @@ export function GitHubFeedPanel({
           <div className="inline-flex items-center gap-1 p-0.5 rounded-md bg-[#ECEEF2]/80 dark:bg-[#26282D]">
             {(
               [
-                { key: 'all', label: 'Все типы', title: 'Показывать все релизы и пре-релизы' },
-                { key: 'stable', label: 'Релизы', title: 'Только стабильные релизы' },
-                { key: 'prerelease', label: 'Pre-release', title: 'Только пре-релизы' },
+                {
+                  key: 'all',
+                  label: tr('Все типы', 'All types'),
+                  title: tr('Показывать все релизы и пре-релизы', 'Show all releases and pre-releases'),
+                },
+                {
+                  key: 'stable',
+                  label: tr('Релизы', 'Releases'),
+                  title: tr('Только стабильные релизы', 'Stable releases only'),
+                },
+                {
+                  key: 'prerelease',
+                  label: 'Pre-release',
+                  title: tr('Только пре-релизы', 'Pre-releases only'),
+                },
               ] as const
             ).map((opt) => (
               <button
@@ -864,7 +898,7 @@ export function GitHubFeedPanel({
 
           {releases.length > 0 && (
             <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">
-              Показано: {releases.length}
+              {tr('Показано:', 'Shown:')} {releases.length}
             </span>
           )}
         </div>
@@ -874,14 +908,14 @@ export function GitHubFeedPanel({
       {!syncStatus.running && trackedRepoCount > 0 && neverCheckedCount > 0 && (
         <div className="px-4 py-2 border-b border-[#ECEEF2] dark:border-[#2B2D32] bg-[#F5F9FF] dark:bg-[#192334]/60 flex items-center justify-between gap-2 text-[12px]">
           <span className="text-[#2C313A] dark:text-[#D3D7DF] tabular-nums">
-            Не проверено репозиториев: {neverCheckedCount}
+            {tr('Не проверено репозиториев:', 'Unchecked repositories:')} {neverCheckedCount}
           </span>
           <button
             type="button"
             onClick={onSyncAll}
             className="font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0 cursor-pointer"
           >
-            Проверить сейчас
+            {tr('Проверить сейчас', 'Check now')}
           </button>
         </div>
       )}
@@ -891,16 +925,19 @@ export function GitHubFeedPanel({
         {loadingFeed && releases.length === 0 ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-[13px] text-[#7A828F] dark:text-[#8E96A4]">
             <Loader2 className="w-5 h-5 animate-spin text-[#0B72E7]" />
-            <span>Загрузка ленты релизов...</span>
+            <span>{tr('Загрузка ленты релизов...', 'Loading release feed...')}</span>
           </div>
         ) : trackedRepoCount === 0 ? (
           <div className="px-6 py-16 text-center space-y-2">
             <Github className="w-8 h-8 mx-auto text-[#8B929E] opacity-70" />
             <p className="text-[14px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-              Нет репозиториев GitHub
+              {tr('Нет репозиториев GitHub', 'No GitHub repositories')}
             </p>
             <p className="text-[12.5px] text-[#7A828F] dark:text-[#8E96A4] leading-relaxed">
-              Сохраните или импортируйте ссылки вида github.com/владелец/репозиторий — здесь появится единая лента их релизов.
+              {tr(
+                'Сохраните или импортируйте ссылки вида github.com/владелец/репозиторий — здесь появится единая лента их релизов.',
+                'Save or import links like github.com/owner/repo to see a unified feed of their releases here.'
+              )}
             </p>
           </div>
         ) : releases.length === 0 ? (
@@ -909,17 +946,17 @@ export function GitHubFeedPanel({
             <div className="space-y-1">
               <p className="text-[14px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
                 {unreadOnly
-                  ? 'Непрочитанных релизов нет'
+                  ? tr('Непрочитанных релизов нет', 'No unread releases')
                   : releaseKind !== 'all'
-                    ? 'По выбранному фильтру обновлений нет'
-                    : 'Лента релизов пока пуста'}
+                    ? tr('По выбранному фильтру обновлений нет', 'No releases match this filter')
+                    : tr('Лента релизов пока пуста', 'Release feed is empty')}
               </p>
               <p className="text-[12.5px] text-[#7A828F] dark:text-[#8E96A4]">
                 {unreadOnly
-                  ? 'Все загруженные обновления уже отмечены прочитанными.'
+                  ? tr('Все загруженные обновления уже отмечены прочитанными.', 'All loaded updates have already been marked as read.')
                   : releaseKind !== 'all'
-                    ? 'Попробуйте переключить фильтр типа релизов на «Все типы».'
-                    : 'Нажмите «Проверить релизы», чтобы загрузить последние версии репозиториев.'}
+                    ? tr('Попробуйте переключить фильтр типа релизов на «Все типы».', 'Try switching the release type filter to "All types".')
+                    : tr('Нажмите «Проверить релизы», чтобы загрузить последние версии репозиториев.', 'Click "Check releases" to fetch the latest versions from your repositories.')}
               </p>
             </div>
             {unreadOnly ? (
@@ -928,7 +965,7 @@ export function GitHubFeedPanel({
                 onClick={() => onUnreadOnlyChange(false)}
                 className="h-8 px-3 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] cursor-pointer"
               >
-                Показать все релизы
+                {tr('Показать все релизы', 'Show all releases')}
               </button>
             ) : releaseKind !== 'all' ? (
               <button
@@ -936,7 +973,7 @@ export function GitHubFeedPanel({
                 onClick={() => onReleaseKindChange('all')}
                 className="h-8 px-3 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] cursor-pointer"
               >
-                Показать все типы
+                {tr('Показать все типы', 'Show all types')}
               </button>
             ) : (
               <button
@@ -946,7 +983,7 @@ export function GitHubFeedPanel({
                 className="h-8 px-3.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncStatus.running ? 'animate-spin' : ''}`} />
-                <span>Проверить релизы</span>
+                <span>{tr('Проверить релизы', 'Check releases')}</span>
               </button>
             )}
           </div>
@@ -972,7 +1009,7 @@ export function GitHubFeedPanel({
                   className="w-full h-9 px-4 rounded-lg border border-[#DCE1E8] dark:border-[#34373E] bg-[#FAFBFD] dark:bg-[#23252A] hover:border-[#0B72E7] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] text-[12.5px] font-medium text-[#2C313A] dark:text-[#D3D7DF] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {loadingMoreFeed && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{loadingMoreFeed ? 'Загрузка...' : 'Загрузить ещё 10'}</span>
+                  <span>{loadingMoreFeed ? tr('Загрузка...', 'Loading...') : tr('Загрузить ещё 10', 'Load 10 more')}</span>
                 </button>
               </div>
             )}

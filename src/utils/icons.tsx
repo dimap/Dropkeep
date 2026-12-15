@@ -48,48 +48,49 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { BookmarkType } from '../types';
+import { getCurrentLang, trStatic } from '../i18n';
 
-export const COLLECTION_ICONS: Record<string, { icon: LucideIcon; label: string }> = {
-  folder: { icon: Folder, label: 'Папка' },
-  server: { icon: Server, label: 'Сервер' },
-  cpu: { icon: Cpu, label: 'Железо' },
-  layers: { icon: Layers, label: 'Слои' },
-  palette: { icon: Palette, label: 'Дизайн' },
-  type: { icon: Type, label: 'Шрифты' },
-  code: { icon: Code, label: 'Код' },
-  terminal: { icon: Terminal, label: 'Терминал' },
-  database: { icon: Database, label: 'База данных' },
-  'book-open': { icon: BookOpen, label: 'Чтение' },
-  compass: { icon: Compass, label: 'Вдохновение' },
-  globe: { icon: Globe, label: 'Веб' },
-  bookmark: { icon: BookmarkIcon, label: 'Закладки' },
-  star: { icon: Star, label: 'Важное' },
-  camera: { icon: Camera, label: 'Фото' },
-  film: { icon: Film, label: 'Видео' },
-  music: { icon: Music, label: 'Музыка' },
-  briefcase: { icon: Briefcase, label: 'Работа' },
-  home: { icon: Home, label: 'Дом' },
-  archive: { icon: Archive, label: 'Архив' },
-  sparkles: { icon: Sparkles, label: 'ИИ и магия' },
-  rocket: { icon: Rocket, label: 'Стартапы и запуск' },
-  flame: { icon: Flame, label: 'Горячее' },
-  heart: { icon: Heart, label: 'Любимое' },
-  lightbulb: { icon: Lightbulb, label: 'Идеи' },
-  'graduation-cap': { icon: GraduationCap, label: 'Обучение' },
-  newspaper: { icon: Newspaper, label: 'Новости' },
-  'shopping-bag': { icon: ShoppingBag, label: 'Покупки' },
-  wallet: { icon: Wallet, label: 'Финансы' },
-  shield: { icon: Shield, label: 'Безопасность' },
-  wrench: { icon: Wrench, label: 'Инструменты' },
-  'gamepad-2': { icon: Gamepad2, label: 'Игры' },
-  headphones: { icon: Headphones, label: 'Подкасты' },
-  'map-pin': { icon: MapPin, label: 'Путешествия' },
-  utensils: { icon: Utensils, label: 'Рецепты и еда' },
-  dumbbell: { icon: Dumbbell, label: 'Спорт' },
-  coffee: { icon: Coffee, label: 'Отдых' },
-  cloud: { icon: Cloud, label: 'Облако' },
-  lock: { icon: Lock, label: 'Личное' },
-  calendar: { icon: Calendar, label: 'Планы' },
+export const COLLECTION_ICONS: Record<string, { icon: LucideIcon; label: string; labelEn: string }> = {
+  folder: { icon: Folder, label: 'Папка', labelEn: 'Folder' },
+  server: { icon: Server, label: 'Сервер', labelEn: 'Server' },
+  cpu: { icon: Cpu, label: 'Железо', labelEn: 'Hardware' },
+  layers: { icon: Layers, label: 'Слои', labelEn: 'Layers' },
+  palette: { icon: Palette, label: 'Дизайн', labelEn: 'Design' },
+  type: { icon: Type, label: 'Шрифты', labelEn: 'Typography' },
+  code: { icon: Code, label: 'Код', labelEn: 'Code' },
+  terminal: { icon: Terminal, label: 'Терминал', labelEn: 'Terminal' },
+  database: { icon: Database, label: 'База данных', labelEn: 'Database' },
+  'book-open': { icon: BookOpen, label: 'Чтение', labelEn: 'Reading' },
+  compass: { icon: Compass, label: 'Вдохновение', labelEn: 'Inspiration' },
+  globe: { icon: Globe, label: 'Веб', labelEn: 'Web' },
+  bookmark: { icon: BookmarkIcon, label: 'Закладки', labelEn: 'Bookmarks' },
+  star: { icon: Star, label: 'Важное', labelEn: 'Important' },
+  camera: { icon: Camera, label: 'Фото', labelEn: 'Photos' },
+  film: { icon: Film, label: 'Видео', labelEn: 'Videos' },
+  music: { icon: Music, label: 'Музыка', labelEn: 'Music' },
+  briefcase: { icon: Briefcase, label: 'Работа', labelEn: 'Work' },
+  home: { icon: Home, label: 'Дом', labelEn: 'Home' },
+  archive: { icon: Archive, label: 'Архив', labelEn: 'Archive' },
+  sparkles: { icon: Sparkles, label: 'ИИ и магия', labelEn: 'AI & Magic' },
+  rocket: { icon: Rocket, label: 'Стартапы и запуск', labelEn: 'Launches & Startups' },
+  flame: { icon: Flame, label: 'Горячее', labelEn: 'Trending' },
+  heart: { icon: Heart, label: 'Любимое', labelEn: 'Favorites' },
+  lightbulb: { icon: Lightbulb, label: 'Идеи', labelEn: 'Ideas' },
+  'graduation-cap': { icon: GraduationCap, label: 'Обучение', labelEn: 'Learning' },
+  newspaper: { icon: Newspaper, label: 'Новости', labelEn: 'News' },
+  'shopping-bag': { icon: ShoppingBag, label: 'Покупки', labelEn: 'Shopping' },
+  wallet: { icon: Wallet, label: 'Финансы', labelEn: 'Finance' },
+  shield: { icon: Shield, label: 'Безопасность', labelEn: 'Security' },
+  wrench: { icon: Wrench, label: 'Инструменты', labelEn: 'Tools' },
+  'gamepad-2': { icon: Gamepad2, label: 'Игры', labelEn: 'Gaming' },
+  headphones: { icon: Headphones, label: 'Подкасты', labelEn: 'Podcasts' },
+  'map-pin': { icon: MapPin, label: 'Путешествия', labelEn: 'Travel' },
+  utensils: { icon: Utensils, label: 'Рецепты и еда', labelEn: 'Food & Recipes' },
+  dumbbell: { icon: Dumbbell, label: 'Спорт', labelEn: 'Fitness' },
+  coffee: { icon: Coffee, label: 'Отдых', labelEn: 'Relax' },
+  cloud: { icon: Cloud, label: 'Облако', labelEn: 'Cloud' },
+  lock: { icon: Lock, label: 'Личное', labelEn: 'Private' },
+  calendar: { icon: Calendar, label: 'Планы', labelEn: 'Planning' },
 };
 
 export const COLLECTION_EMOJIS = [
@@ -170,28 +171,37 @@ export function getBookmarkTypeMeta(type: BookmarkType): {
 } {
   switch (type) {
     case 'article':
-      return { label: 'Статья', icon: BookOpen };
+      return { label: trStatic('Статья', 'Article'), icon: BookOpen };
     case 'video':
-      return { label: 'Видео', icon: PlayCircle };
+      return { label: trStatic('Видео', 'Video'), icon: PlayCircle };
     case 'image':
-      return { label: 'Изображение', icon: ImageIcon };
+      return { label: trStatic('Изображение', 'Image'), icon: ImageIcon };
     case 'document':
-      return { label: 'Документ', icon: FileText };
+      return { label: trStatic('Документ', 'Document'), icon: FileText };
     case 'note':
-      return { label: 'Заметка', icon: StickyNote };
+      return { label: trStatic('Заметка', 'Note'), icon: StickyNote };
     case 'todo':
-      return { label: 'Задачи', icon: ListChecks };
+      return { label: trStatic('Задачи', 'Tasks'), icon: ListChecks };
     default:
-      return { label: 'Ссылка', icon: Link2 };
+      return { label: trStatic('Ссылка', 'Link'), icon: Link2 };
   }
 }
 
 const CURRENT_YEAR = new Date().getFullYear();
-const SAME_YEAR_DATE_FMT = new Intl.DateTimeFormat('ru-RU', {
+const SAME_YEAR_DATE_FMT_RU = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric',
   month: 'short',
 });
-const OTHER_YEAR_DATE_FMT = new Intl.DateTimeFormat('ru-RU', {
+const OTHER_YEAR_DATE_FMT_RU = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const SAME_YEAR_DATE_FMT_EN = new Intl.DateTimeFormat('en-US', {
+  day: 'numeric',
+  month: 'short',
+});
+const OTHER_YEAR_DATE_FMT_EN = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
@@ -200,26 +210,29 @@ const SHORT_DATE_CACHE = new Map<string, string>();
 
 export function formatShortDate(isoString: string): string {
   if (!isoString) return '';
-  const cached = SHORT_DATE_CACHE.get(isoString);
+  const lang = getCurrentLang();
+  const cacheKey = `${lang}:${isoString}`;
+  const cached = SHORT_DATE_CACHE.get(cacheKey);
   if (cached !== undefined) return cached;
 
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return '';
+  const sameFmt = lang === 'en' ? SAME_YEAR_DATE_FMT_EN : SAME_YEAR_DATE_FMT_RU;
+  const otherFmt = lang === 'en' ? OTHER_YEAR_DATE_FMT_EN : OTHER_YEAR_DATE_FMT_RU;
   const formatted =
-    date.getFullYear() === CURRENT_YEAR
-      ? SAME_YEAR_DATE_FMT.format(date)
-      : OTHER_YEAR_DATE_FMT.format(date);
+    date.getFullYear() === CURRENT_YEAR ? sameFmt.format(date) : otherFmt.format(date);
 
   if (SHORT_DATE_CACHE.size > 4000) SHORT_DATE_CACHE.clear();
-  SHORT_DATE_CACHE.set(isoString, formatted);
+  SHORT_DATE_CACHE.set(cacheKey, formatted);
   return formatted;
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} МБ`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`;
+  const isEn = getCurrentLang() === 'en';
+  if (bytes < 1024) return `${bytes} ${isEn ? 'B' : 'Б'}`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} ${isEn ? 'KB' : 'КБ'}`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} ${isEn ? 'MB' : 'МБ'}`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ${isEn ? 'GB' : 'ГБ'}`;
 }
 
 const YOUTUBE_HOSTS = new Set([
@@ -287,7 +300,7 @@ export function getWaybackMachineUrl(url: string): string | null {
 }
 
 export function getProxyOpenUrl(bookmarkId: string): string {
-  return `/api/bookmarks/${encodeURIComponent(bookmarkId)}/proxy-open`;
+  return `/api/bookmarks/${encodeURIComponent(bookmarkId)}/proxy-open?lang=${getCurrentLang()}`;
 }
 
 const GITHUB_RESERVED = new Set([

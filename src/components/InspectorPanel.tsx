@@ -63,6 +63,7 @@ import { BookmarkCover } from './BookmarkCover';
 import { NoteImagePicker } from './NoteImagePicker';
 import { PanelResizeHandle, useIsDesktopViewport } from './PanelResizeHandle';
 import { CardColorPicker, TodoItemsEditor } from './TodoItemsEditor';
+import { useI18n } from '../i18n';
 
 interface InspectorPanelProps {
   bookmark: Bookmark;
@@ -125,26 +126,30 @@ function parseLinkCheck(raw: string): LinkCheckData | null {
   return null;
 }
 
-const HIGHLIGHT_STYLES: Record<HighlightColor, { bg: string; dot: string; label: string }> = {
+const HIGHLIGHT_STYLES: Record<HighlightColor, { bg: string; dot: string; label: string; labelEn: string }> = {
   yellow: {
     bg: 'bg-[#FEF9C3]/70 dark:bg-[#713F12]/30 border-[#FDE047]/60 dark:border-[#854D0E]',
     dot: 'bg-[#EAB308]',
     label: 'Жёлтый',
+    labelEn: 'Yellow',
   },
   blue: {
     bg: 'bg-[#DBEAFE]/70 dark:bg-[#1E3A8A]/30 border-[#93C5FD]/60 dark:border-[#1D4ED8]',
     dot: 'bg-[#3B82F6]',
     label: 'Синий',
+    labelEn: 'Blue',
   },
   pink: {
     bg: 'bg-[#FCE7F3]/70 dark:bg-[#831843]/30 border-[#F9A8D4]/60 dark:border-[#9D174D]',
     dot: 'bg-[#EC4899]',
     label: 'Розовый',
+    labelEn: 'Pink',
   },
   green: {
     bg: 'bg-[#DCFCE7]/70 dark:bg-[#14532D]/30 border-[#86EFAC]/60 dark:border-[#15803D]',
     dot: 'bg-[#22C55E]',
     label: 'Зелёный',
+    labelEn: 'Green',
   },
 };
 
@@ -175,6 +180,7 @@ export function InspectorPanel({
   onResizePanel,
   onResetPanelWidth,
 }: InspectorPanelProps) {
+  const { isEn, tr } = useI18n();
   const isDesktop = useIsDesktopViewport(1024);
   const [tab, setTab] = useState<'edit' | 'reader'>('edit');
   const [title, setTitle] = useState(bookmark.title);
@@ -336,7 +342,7 @@ export function InspectorPanel({
       setSavedFeedback(true);
       setTimeout(() => setSavedFeedback(false), 1600);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить изменения');
+      setError(err instanceof Error ? err.message : tr('Не удалось сохранить изменения', 'Failed to save changes'));
     } finally {
       setSaving(false);
     }
@@ -371,7 +377,7 @@ export function InspectorPanel({
       setReaderContent(updated.reader_content);
       onUpdated(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось обновить данные со страницы');
+      setError(err instanceof Error ? err.message : tr('Не удалось обновить данные со страницы', 'Failed to refresh page metadata'));
     } finally {
       setRefreshing(false);
     }
@@ -386,7 +392,7 @@ export function InspectorPanel({
       setCover(updated.cover);
       onUpdated(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось обновить превью');
+      setError(err instanceof Error ? err.message : tr('Не удалось обновить превью', 'Failed to refresh preview cover'));
     } finally {
       setRefreshingCover(false);
     }
@@ -400,7 +406,7 @@ export function InspectorPanel({
       const res = await api.checkBookmarkLink(bookmark.id);
       onUpdated(res.bookmark);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось проверить доступность ссылки');
+      setError(err instanceof Error ? err.message : tr('Не удалось проверить доступность ссылки', 'Failed to check link availability'));
     } finally {
       setCheckingLink(false);
     }
@@ -424,7 +430,12 @@ export function InspectorPanel({
           };
 
     if (!fields.excerpt && !fields.collection && !fields.tags) {
-      setAiNote('Описание, коллекция и теги уже заполнены — обновите нужное поле отдельной кнопкой');
+      setAiNote(
+        tr(
+          'Описание, коллекция и теги уже заполнены — обновите нужное поле отдельной кнопкой',
+          'Description, collection, and tags are already filled — use individual buttons to regenerate a field'
+        )
+      );
       return;
     }
 
@@ -456,28 +467,28 @@ export function InspectorPanel({
       const parts: string[] = [];
       if (fields.excerpt && res.excerpt) {
         setExcerpt(res.excerpt);
-        parts.push('описание');
+        parts.push(tr('описание', 'description'));
       }
       if (fields.collection) {
         if (res.collection_id) {
           setCollectionId(res.collection_id);
-          parts.push(`коллекция «${res.collection_title}»`);
+          parts.push(tr(`коллекция «${res.collection_title}»`, `collection "${res.collection_title}"`));
         } else if (modeType === 'collection') {
-          parts.push('коллекция не подобрана');
+          parts.push(tr('коллекция не подобрана', 'no matching collection'));
         }
       }
       if (fields.tags && res.tags.length > 0) {
         setTags((prev) => Array.from(new Set([...prev, ...res.tags])));
-        parts.push(`теги: ${res.tags.map((t) => `#${t}`).join(', ')}`);
+        parts.push(tr(`теги: ${res.tags.map((t) => `#${t}`).join(', ')}`, `tags: ${res.tags.map((t) => `#${t}`).join(', ')}`));
       }
 
       if (parts.length > 0) {
-        setAiNote(`ИИ: ${parts.join(' · ')} (нажмите «Сохранить»)`);
+        setAiNote(tr(`ИИ: ${parts.join(' · ')} (нажмите «Сохранить»)`, `AI: ${parts.join(' · ')} (click "Save")`));
       } else {
-        setAiNote('ИИ не смог подобрать новые значения для этой записи');
+        setAiNote(tr('ИИ не смог подобрать новые значения для этой записи', 'AI could not suggest new values for this item'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось получить подсказки от ИИ');
+      setError(err instanceof Error ? err.message : tr('Не удалось получить подсказки от ИИ', 'Failed to get AI suggestions'));
     } finally {
       setAiBusy(null);
     }
@@ -491,7 +502,7 @@ export function InspectorPanel({
       onUpdated(res.bookmark);
       if (switchToReader) setTab('reader');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать краткую выжимку');
+      setError(err instanceof Error ? err.message : tr('Не удалось создать краткую выжимку', 'Failed to generate AI summary'));
     } finally {
       setAiBusy(null);
     }
@@ -504,7 +515,7 @@ export function InspectorPanel({
       const updated = await api.deleteBookmarkSummary(bookmark.id);
       onUpdated(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось удалить выжимку');
+      setError(err instanceof Error ? err.message : tr('Не удалось удалить выжимку', 'Failed to delete summary'));
     } finally {
       setAiBusy(null);
     }
@@ -539,7 +550,7 @@ export function InspectorPanel({
       setSummarySavedToNote(true);
       setTimeout(() => setSummarySavedToNote(false), 1600);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить выжимку в заметку');
+      setError(err instanceof Error ? err.message : tr('Не удалось сохранить выжимку в заметку', 'Failed to save summary to note'));
     } finally {
       setSaving(false);
     }
@@ -572,7 +583,7 @@ export function InspectorPanel({
       setHlText('');
       setHlNote('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка добавления выделения');
+      setError(err instanceof Error ? err.message : tr('Ошибка добавления выделения', 'Failed to add highlight'));
     } finally {
       setAddingHl(false);
     }
@@ -624,8 +635,8 @@ export function InspectorPanel({
                 <button
                   type="button"
                   onClick={handleToggleFavorite}
-                  title={bookmark.is_favorite ? 'Убрать из избранного' : 'В избранное'}
-                  aria-label={bookmark.is_favorite ? 'Убрать из избранного' : 'В избранное'}
+                  title={bookmark.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
+                  aria-label={bookmark.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
                   className={`w-8 h-8 rounded-md flex items-center justify-center hover:bg-black/6 dark:hover:bg-white/10 transition-colors cursor-pointer ${
                     bookmark.is_favorite ? 'text-[#D97706]' : 'text-[#5F6672] dark:text-[#A1A7B3]'
                   }`}
@@ -636,7 +647,7 @@ export function InspectorPanel({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Закрыть"
+                aria-label={tr('Закрыть', 'Close')}
                 className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-black/6 dark:hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -665,7 +676,7 @@ export function InspectorPanel({
                   </div>
                 ) : (
                   <p className="text-[13.5px] italic text-[#7A828F] dark:text-[#8E96A4]">
-                    Текст заметки не заполнен
+                    {tr('Текст заметки не заполнен', 'Note body is empty')}
                   </p>
                 )
               )}
@@ -683,7 +694,10 @@ export function InspectorPanel({
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
                           <span className="tabular-nums">
-                            Выполнено {previewTodoSummary.completed} из {previewTodoSummary.total}
+                            {tr(
+                              `Выполнено ${previewTodoSummary.completed} из ${previewTodoSummary.total}`,
+                              `Completed ${previewTodoSummary.completed} of ${previewTodoSummary.total}`
+                            )}
                           </span>
                           <span className="tabular-nums font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
                             {previewTodoSummary.avgProgress}%
@@ -716,10 +730,10 @@ export function InspectorPanel({
                                   onClick={() => handleTogglePreviewTodo(item.id)}
                                   title={
                                     done
-                                      ? 'Снять отметку выполнения'
-                                      : 'Отметить выполненной (100%)'
+                                      ? tr('Снять отметку выполнения', 'Mark as incomplete')
+                                      : tr('Отметить выполненной (100%)', 'Mark as completed (100%)')
                                   }
-                                  aria-label={`Переключить задачу: ${item.text}`}
+                                  aria-label={tr(`Переключить задачу: ${item.text}`, `Toggle task: ${item.text}`)}
                                   className={`mt-0.5 w-[18px] h-[18px] rounded-[4px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
                                     done
                                       ? 'bg-[#16A34A] border-[#16A34A] text-white'
@@ -749,7 +763,7 @@ export function InspectorPanel({
                                     <span
                                       className={`shrink-0 inline-flex items-center px-1.5 py-[1px] rounded text-[10.5px] font-medium border ${prio.badgeClass}`}
                                     >
-                                      {prio.label}
+                                      {isEn ? prio.labelEn : prio.label}
                                     </span>
                                   </div>
 
@@ -775,7 +789,10 @@ export function InspectorPanel({
                     </>
                   ) : (
                     <p className="text-[13.5px] italic text-[#7A828F] dark:text-[#8E96A4]">
-                      В этом списке пока нет задач — нажмите «Редактировать», чтобы добавить их.
+                      {tr(
+                        'В этом списке пока нет задач — нажмите «Редактировать», чтобы добавить их.',
+                        'No tasks in this list yet — click "Edit" to add them.'
+                      )}
                     </p>
                   )}
                 </div>
@@ -790,7 +807,7 @@ export function InspectorPanel({
                 <span className="inline-flex items-center gap-1.5 font-medium text-[#374151] dark:text-[#D1D5DB]">
                   <Folder className="w-3.5 h-3.5 shrink-0 opacity-80" />
                   <span className="truncate max-w-[200px]">
-                    {previewCollectionTitle || 'Несортированные'}
+                    {previewCollectionTitle || tr('Несортированные', 'Unsorted')}
                   </span>
                 </span>
 
@@ -814,7 +831,7 @@ export function InspectorPanel({
               </div>
 
               <div className="text-[11.5px] text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
-                Добавлено {formatShortDate(bookmark.created_at)} · Обновлено{' '}
+                {tr('Добавлено', 'Added')} {formatShortDate(bookmark.created_at)} · {tr('Обновлено', 'Updated')}{' '}
                 {formatShortDate(bookmark.updated_at)}
               </div>
             </div>
@@ -827,7 +844,7 @@ export function InspectorPanel({
                   className="h-9 px-3.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Восстановить</span>
+                  <span>{tr('Восстановить', 'Restore')}</span>
                 </button>
               )}
               <button
@@ -836,7 +853,7 @@ export function InspectorPanel({
                 className="h-9 px-4 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" />
-                <span>Редактировать</span>
+                <span>{tr('Редактировать', 'Edit')}</span>
               </button>
             </div>
           </div>
@@ -870,7 +887,7 @@ export function InspectorPanel({
               <ListChecks className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80] shrink-0" />
             )}
             <span className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] truncate">
-              {isNote ? 'Заметка' : 'Список задач'}
+              {isNote ? tr('Заметка', 'Note') : tr('Список задач', 'Task List')}
             </span>
           </div>
         ) : (
@@ -884,7 +901,7 @@ export function InspectorPanel({
                   : 'text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white'
               }`}
             >
-              Свойства
+              {tr('Свойства', 'Details')}
             </button>
             <button
               type="button"
@@ -896,7 +913,7 @@ export function InspectorPanel({
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Копия и цитаты</span>
+              <span>{tr('Копия и цитаты', 'Copy & Highlights')}</span>
               {bookmark.highlights.length > 0 && (
                 <span className="tabular-nums text-[11px] opacity-75">({bookmark.highlights.length})</span>
               )}
@@ -909,17 +926,17 @@ export function InspectorPanel({
             <button
               type="button"
               onClick={() => onModeChange('preview')}
-              title="Предпросмотр"
+              title={tr('Предпросмотр', 'Preview')}
               className="h-8 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 text-[#5F6672] dark:text-[#C4C9D4] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] transition-colors whitespace-nowrap cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>Просмотр</span>
+              <span>{tr('Просмотр', 'Preview')}</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleToggleFavorite}
-            title={bookmark.is_favorite ? 'Убрать из избранного' : 'В избранное'}
+            title={bookmark.is_favorite ? tr('Убрать из избранного', 'Remove from Favorites') : tr('В избранное', 'Add to Favorites')}
             className={`w-8 h-8 rounded-md flex items-center justify-center hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32] transition-colors ${
               bookmark.is_favorite ? 'text-[#D97706]' : 'text-[#5F6672] dark:text-[#A1A7B3]'
             }`}
@@ -929,7 +946,7 @@ export function InspectorPanel({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть панель"
+            aria-label={tr('Закрыть панель', 'Close panel')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#F3F4F6] dark:hover:bg-[#2B2D32]"
           >
             <X className="w-4 h-4" />
@@ -964,7 +981,7 @@ export function InspectorPanel({
                       type="button"
                       onClick={handleRefreshCoverOnly}
                       disabled={refreshingCover || refreshing}
-                      title="Обновить только картинку превью (название и описание останутся без изменений)"
+                      title={tr('Обновить только картинку превью (название и описание останутся без изменений)', 'Refresh cover image only (title and description stay unchanged)')}
                       className="h-7 px-2.5 rounded-md bg-white/95 dark:bg-[#202124]/95 border border-[#D4DCE6] dark:border-[#383B42] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-1.5 hover:border-[#0B72E7] transition-colors disabled:opacity-60"
                     >
                       {refreshingCover ? (
@@ -972,17 +989,17 @@ export function InspectorPanel({
                       ) : (
                         <ImageIcon className="w-3 h-3" />
                       )}
-                      <span>{refreshingCover ? 'Превью...' : 'Превью'}</span>
+                      <span>{refreshingCover ? tr('Превью...', 'Cover...') : tr('Превью', 'Cover')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleRefreshMetadata}
                       disabled={refreshing || refreshingCover}
-                      title="Обновить обложку, название, описание и копию текста со страницы"
+                      title={tr('Обновить обложку, название, описание и копию текста со страницы', 'Refresh cover, title, description, and reader copy from page')}
                       className="h-7 px-2.5 rounded-md bg-white/95 dark:bg-[#202124]/95 border border-[#D4DCE6] dark:border-[#383B42] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-1.5 hover:border-[#0B72E7] transition-colors disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
-                      <span>{refreshing ? 'Обновление...' : 'Метаданные'}</span>
+                      <span>{refreshing ? tr('Обновление...', 'Refreshing...') : tr('Метаданные', 'Metadata')}</span>
                     </button>
                   </div>
                 </div>
@@ -994,18 +1011,18 @@ export function InspectorPanel({
                       <Youtube className="w-4 h-4 text-[#DC2626] dark:text-[#F87171] shrink-0" />
                       <div className="min-w-0">
                         <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] truncate">
-                          YouTube-плеер и yt-dlp
+                          {tr('YouTube-плеер и yt-dlp', 'YouTube Player & yt-dlp')}
                         </div>
                         <div className="text-[11px] text-[#7A828F] dark:text-[#9CA3AF] truncate tabular-nums">
                           {bookmark.video_size > 0
-                            ? `Сохранено · ${
+                            ? `${tr('Сохранено', 'Saved')} · ${
                                 bookmark.video_quality === 'best'
-                                  ? 'Макс.'
+                                  ? tr('Макс.', 'Max')
                                   : bookmark.video_quality
                                     ? `${bookmark.video_quality}p`
                                     : ''
                               } · ${formatBytes(bookmark.video_size)}`
-                            : 'Просмотр и скачивание видео'}
+                            : tr('Просмотр и скачивание видео', 'Watch and download video')}
                         </div>
                       </div>
                     </div>
@@ -1014,7 +1031,7 @@ export function InspectorPanel({
                       onClick={() => onOpenYouTube(bookmark)}
                       className="h-7 px-2.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11.5px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Открыть
+                      {tr('Открыть', 'Open')}
                     </button>
                   </div>
                 )}
@@ -1026,10 +1043,10 @@ export function InspectorPanel({
                       <div className="min-w-0">
                         <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
-                          <span className="truncate">ИИ по запросу</span>
+                          <span className="truncate">{tr('ИИ по запросу', 'AI On Demand')}</span>
                         </div>
                         <div className="text-[11px] text-[#7A828F] truncate">
-                          Поля или краткая выжимка
+                          {tr('Поля или краткая выжимка', 'Fill fields or TL;DR summary')}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1037,21 +1054,21 @@ export function InspectorPanel({
                           type="button"
                           disabled={Boolean(aiBusy)}
                           onClick={() => handleGenerateSummary(true)}
-                          title="Создать краткую выжимку (TL;DR) по содержимому страницы"
+                          title={tr('Создать краткую выжимку (TL;DR) по содержимому страницы', 'Generate a TL;DR summary of this page')}
                           className="h-7 px-2 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[11.5px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 disabled:opacity-50 whitespace-nowrap"
                         >
                           {aiBusy === 'summary' && <Loader2 className="w-3 h-3 animate-spin" />}
-                          <span>Выжимка</span>
+                          <span>{tr('Выжимка', 'TL;DR')}</span>
                         </button>
                         <button
                           type="button"
                           disabled={Boolean(aiBusy)}
                           onClick={() => runAiSuggest('all')}
-                          title="Заполнить описание, коллекцию и 2–3 тега"
+                          title={tr('Заполнить описание, коллекцию и 2–3 тега', 'Fill description, collection, and 2–3 tags')}
                           className="h-7 px-2.5 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                         >
                           {aiBusy === 'all' && <Loader2 className="w-3 h-3 animate-spin" />}
-                          <span>{aiBusy === 'all' ? 'Анализ...' : 'Заполнить'}</span>
+                          <span>{aiBusy === 'all' ? tr('Анализ...', 'Analyzing...') : tr('Заполнить', 'Auto-fill')}</span>
                         </button>
                       </div>
                     </div>
@@ -1074,7 +1091,7 @@ export function InspectorPanel({
                     )}
                     <div className="min-w-0">
                       <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] truncate">
-                        {bookmark.snapshot_size > 0 ? 'Офлайн-копия сохранена' : 'Офлайн-копия страницы'}
+                        {bookmark.snapshot_size > 0 ? tr('Офлайн-копия сохранена', 'Offline copy saved') : tr('Офлайн-копия страницы', 'Page offline copy')}
                       </div>
                       {bookmark.snapshot_size > 0 && (
                         <div className="text-[11px] text-[#7A828F] tabular-nums">
@@ -1094,13 +1111,13 @@ export function InspectorPanel({
                         onClick={() => onOpenPdf(bookmark)}
                         className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium whitespace-nowrap"
                       >
-                        Читать
+                        {tr('Читать', 'Read')}
                       </button>
                       <button
                         type="button"
                         onClick={() => api.downloadPdfSnapshot(bookmark.id, bookmark.title).catch(() => {})}
-                        title="Скачать офлайн-копию"
-                        aria-label="Скачать офлайн-копию"
+                        title={tr('Скачать офлайн-копию', 'Download offline copy')}
+                        aria-label={tr('Скачать офлайн-копию', 'Download offline copy')}
                         className="w-7 h-7 rounded-md border border-[#E2E5EB] dark:border-[#383B42] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -1114,7 +1131,7 @@ export function InspectorPanel({
                       className="h-7 px-2.5 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       {savingPdf && <Loader2 className="w-3 h-3 animate-spin" />}
-                      <span>{savingPdf ? 'Сохранение...' : 'Сохранить копию'}</span>
+                      <span>{savingPdf ? tr('Сохранение...', 'Saving...') : tr('Сохранить копию', 'Save copy')}</span>
                     </button>
                   )}
                 </div>
@@ -1135,21 +1152,21 @@ export function InspectorPanel({
                       <div className="min-w-0">
                         <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] truncate">
                           {bookmark.link_status === 'ok'
-                            ? 'Ссылка доступна'
+                            ? tr('Ссылка доступна', 'Link is reachable')
                             : bookmark.link_status === 'local_blocked'
-                              ? 'Доступна извне (блок локально)'
+                              ? tr('Доступна извне (блок локально)', 'Reachable externally (blocked on server)')
                               : bookmark.link_status === 'local_only'
-                                ? 'Доступна только с сервера'
+                                ? tr('Доступна только с сервера', 'Reachable from server only')
                                 : bookmark.link_status === 'broken'
-                                  ? 'Ссылка недоступна'
+                                  ? tr('Ссылка недоступна', 'Link is unreachable')
                                   : linkCheckData
-                                    ? 'Проверка не завершена'
-                                    : 'Доступность ссылки'}
+                                    ? tr('Проверка не завершена', 'Check incomplete')
+                                    : tr('Доступность ссылки', 'Link Availability')}
                         </div>
                         <div className="text-[11px] text-[#7A828F] truncate tabular-nums">
                           {linkCheckData?.checked_at
-                            ? `Проверено ${formatShortDate(linkCheckData.checked_at)}`
-                            : 'Сервер и внешний сервис'}
+                            ? `${tr('Проверено', 'Checked')} ${formatShortDate(linkCheckData.checked_at)}`
+                            : tr('Сервер и внешний сервис', 'Server & external check')}
                         </div>
                       </div>
                     </div>
@@ -1158,11 +1175,11 @@ export function InspectorPanel({
                       type="button"
                       disabled={checkingLink}
                       onClick={handleCheckLink}
-                      title="Проверить доступность одновременно с вашего сервера и через внешний сервис"
+                      title={tr('Проверить доступность одновременно с вашего сервера и через внешний сервис', 'Check availability from both your server and an external service')}
                       className="h-7 px-2.5 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       {checkingLink && <Loader2 className="w-3 h-3 animate-spin" />}
-                      <span>{checkingLink ? 'Проверка...' : linkCheckData ? 'Повторить' : 'Проверить'}</span>
+                      <span>{checkingLink ? tr('Проверка...', 'Checking...') : linkCheckData ? tr('Повторить', 'Recheck') : tr('Проверить', 'Check')}</span>
                     </button>
                   </div>
 
@@ -1172,7 +1189,7 @@ export function InspectorPanel({
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] shrink-0">
                           <Server className="w-3.5 h-3.5 shrink-0" />
-                          <span>Ваш сервер</span>
+                          <span>{tr('Ваш сервер', 'Your server')}</span>
                         </div>
                         <div
                           className={`text-right leading-snug min-w-0 ${
@@ -1188,7 +1205,7 @@ export function InspectorPanel({
                           </span>
                           {linkCheckData.local.latencyMs !== null && (
                             <span className="text-[#7A828F] dark:text-[#8E96A4] tabular-nums ml-1">
-                              ({linkCheckData.local.latencyMs} мс)
+                              ({linkCheckData.local.latencyMs} {tr('мс', 'ms')})
                             </span>
                           )}
                         </div>
@@ -1199,7 +1216,7 @@ export function InspectorPanel({
                         <div className="flex items-center gap-1.5 text-[#5F6672] dark:text-[#A1A7B3] shrink-0">
                           <Globe className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate max-w-[140px]">
-                            Извне · {linkCheckData.external.location || 'EU/US'}
+                            {tr('Извне', 'External')} · {linkCheckData.external.location || 'EU/US'}
                           </span>
                         </div>
                         <div
@@ -1218,7 +1235,7 @@ export function InspectorPanel({
                           </span>
                           {linkCheckData.external.latencyMs !== null && (
                             <span className="text-[#7A828F] dark:text-[#8E96A4] tabular-nums ml-1">
-                              ({linkCheckData.external.latencyMs} мс)
+                              ({linkCheckData.external.latencyMs} {tr('мс', 'ms')})
                             </span>
                           )}
                         </div>
@@ -1237,11 +1254,14 @@ export function InspectorPanel({
                             className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                           >
                             <ExternalLink className="w-3 h-3 shrink-0" />
-                            <span>Открыть через прокси</span>
+                            <span>{tr('Открыть через прокси', 'Open via proxy')}</span>
                           </a>
                         ) : (
                           <span className="text-[11px] text-[#7A828F] dark:text-[#8E96A4]">
-                            Чтобы открывать через прокси, задайте SCRAPER_PROXY_URL на сервере
+                            {tr(
+                              'Чтобы открывать через прокси, задайте SCRAPER_PROXY_URL на сервере',
+                              'Set SCRAPER_PROXY_URL on the server to open links via proxy'
+                            )}
                           </span>
                         )
                       )}
@@ -1270,10 +1290,10 @@ export function InspectorPanel({
                   <div className="min-w-0">
                     <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
-                      <span className="truncate">Подбор ИИ</span>
+                      <span className="truncate">{tr('Подбор ИИ', 'AI Suggestions')}</span>
                     </div>
                     <div className="text-[11px] text-[#7A828F] truncate">
-                      {isTodo ? 'Описание, коллекция и теги' : 'Коллекция и теги по тексту'}
+                      {isTodo ? tr('Описание, коллекция и теги', 'Description, collection, and tags') : tr('Коллекция и теги по тексту', 'Collection and tags from text')}
                     </div>
                   </div>
                   <button
@@ -1283,7 +1303,7 @@ export function InspectorPanel({
                     className="h-7 px-2.5 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {aiBusy === 'all' && <Loader2 className="w-3 h-3 animate-spin" />}
-                    <span>{aiBusy === 'all' ? 'Анализ...' : 'Заполнить'}</span>
+                    <span>{aiBusy === 'all' ? tr('Анализ...', 'Analyzing...') : tr('Заполнить', 'Auto-fill')}</span>
                   </button>
                 </div>
                 {aiNote && (
@@ -1297,7 +1317,7 @@ export function InspectorPanel({
             {/* Title */}
             <div>
               <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                Название
+                {tr('Название', 'Title')}
               </label>
               <input
                 type="text"
@@ -1320,7 +1340,7 @@ export function InspectorPanel({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    Описание
+                    {tr('Описание', 'Description')}
                   </label>
                   {aiConfigured && (
                     <button
@@ -1334,7 +1354,7 @@ export function InspectorPanel({
                       ) : (
                         <Sparkles className="w-3 h-3" />
                       )}
-                      <span>Составить</span>
+                      <span>{tr('Составить', 'Generate')}</span>
                     </button>
                   )}
                 </div>
@@ -1342,7 +1362,7 @@ export function InspectorPanel({
                   rows={isTodo ? 2 : 3}
                   value={excerpt}
                   onChange={(e) => setExcerpt(e.target.value)}
-                  placeholder={isTodo ? 'Краткое описание списка задач...' : 'Краткое описание страницы...'}
+                  placeholder={isTodo ? tr('Краткое описание списка задач...', 'Brief description of this task list...') : tr('Краткое описание страницы...', 'Brief page description...')}
                   className="w-full px-3 py-2 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none resize-none leading-relaxed"
                 />
               </div>
@@ -1352,7 +1372,7 @@ export function InspectorPanel({
             {isTodo && (
               <div>
                 <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1.5">
-                  Задачи (прогресс % и приоритет)
+                  {tr('Задачи (прогресс % и приоритет)', 'Tasks (progress % and priority)')}
                 </label>
                 <TodoItemsEditor items={todoItems} onChange={setTodoItems} compact />
               </div>
@@ -1362,7 +1382,7 @@ export function InspectorPanel({
             {!isTodo && (
               <div>
                 <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                  {isNote ? 'Текст заметки' : 'Личная заметка'}
+                  {isNote ? tr('Текст заметки', 'Note content') : tr('Личная заметка', 'Personal note')}
                 </label>
                 <textarea
                   rows={isNote ? 9 : 3}
@@ -1370,8 +1390,8 @@ export function InspectorPanel({
                   onChange={(e) => setNote(e.target.value)}
                   placeholder={
                     isNote
-                      ? 'Запишите мысли, команды, фрагменты или план...'
-                      : 'Ваши комментарии, команды или выводы...'
+                      ? tr('Запишите мысли, команды, фрагменты или план...', 'Write thoughts, commands, snippets, or a plan...')
+                      : tr('Ваши комментарии, команды или выводы...', 'Your comments, commands, or takeaways...')
                   }
                   className="w-full px-3 py-2 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:bg-white dark:focus:bg-[#202124] focus:outline-none resize-y leading-relaxed"
                 />
@@ -1383,14 +1403,14 @@ export function InspectorPanel({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                    Коллекция
+                    {tr('Коллекция', 'Collection')}
                   </label>
                   {aiConfigured && (
                     <button
                       type="button"
                       onClick={() => runAiSuggest('collection')}
                       disabled={Boolean(aiBusy)}
-                      title="Подобрать коллекцию с помощью ИИ"
+                      title={tr('Подобрать коллекцию с помощью ИИ', 'Pick collection using AI')}
                       className="text-[11px] text-[#0B72E7] dark:text-[#58A6FF] hover:underline inline-flex items-center gap-0.5 disabled:opacity-50"
                     >
                       {aiBusy === 'collection' ? (
@@ -1398,7 +1418,7 @@ export function InspectorPanel({
                       ) : (
                         <Sparkles className="w-2.5 h-2.5" />
                       )}
-                      <span>ИИ</span>
+                      <span>{tr('ИИ', 'AI')}</span>
                     </button>
                   )}
                 </div>
@@ -1407,7 +1427,7 @@ export function InspectorPanel({
                   onChange={(e) => setCollectionId(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:outline-none"
                 >
-                  <option value="">Несортированные</option>
+                  <option value="">{tr('Несортированные', 'Unsorted')}</option>
                   {collections.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.parent_id ? '↳ ' : ''}
@@ -1420,18 +1440,18 @@ export function InspectorPanel({
               {!isLocalItem && (
                 <div>
                   <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                    Тип
+                    {tr('Тип', 'Type')}
                   </label>
                   <select
                     value={type}
                     onChange={(e) => setType(e.target.value as BookmarkType)}
                     className="w-full h-9 px-2.5 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:outline-none"
                   >
-                    <option value="link">Ссылка</option>
-                    <option value="article">Статья</option>
-                    <option value="video">Видео</option>
-                    <option value="image">Изображение</option>
-                    <option value="document">Документ</option>
+                    <option value="link">{tr('Ссылка', 'Link')}</option>
+                    <option value="article">{tr('Статья', 'Article')}</option>
+                    <option value="video">{tr('Видео', 'Video')}</option>
+                    <option value="image">{tr('Изображение', 'Image')}</option>
+                    <option value="document">{tr('Документ', 'Document')}</option>
                   </select>
                 </div>
               )}
@@ -1441,7 +1461,7 @@ export function InspectorPanel({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3]">
-                  Теги
+                  {tr('Теги', 'Tags')}
                 </label>
                 {aiConfigured && (
                   <button
@@ -1455,7 +1475,7 @@ export function InspectorPanel({
                     ) : (
                       <Sparkles className="w-3 h-3" />
                     )}
-                    <span>{aiBusy === 'tags' ? 'Подбор...' : 'Получить теги'}</span>
+                    <span>{aiBusy === 'tags' ? tr('Подбор...', 'Suggesting...') : tr('Получить теги', 'Suggest tags')}</span>
                   </button>
                 )}
               </div>
@@ -1471,7 +1491,7 @@ export function InspectorPanel({
                         <button
                           type="button"
                           onClick={() => setTags((prev) => prev.filter((item) => item !== t))}
-                          aria-label={`Удалить тег ${t}`}
+                          aria-label={tr(`Удалить тег ${t}`, `Remove tag ${t}`)}
                           className="text-[#8B929E] hover:text-red-500"
                         >
                           <X className="w-3 h-3" />
@@ -1490,13 +1510,13 @@ export function InspectorPanel({
                       addTagValue(tagInput);
                     }
                   }}
-                  placeholder="Введите тег и нажмите Enter..."
+                  placeholder={tr('Введите тег и нажмите Enter...', 'Type a tag and press Enter...')}
                   className="w-full text-[13px] bg-transparent focus:outline-none placeholder:text-[#8B929E]"
                 />
               </div>
               {tagSuggestions.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1.5 text-[11.5px] text-[#8B929E]">
-                  <span>Частые:</span>
+                  <span>{tr('Частые:', 'Frequent:')}</span>
                   {tagSuggestions.map((s) => (
                     <button
                       key={s}
@@ -1516,7 +1536,7 @@ export function InspectorPanel({
               <>
                 <div>
                   <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                    Адрес URL
+                    {tr('Адрес URL', 'URL address')}
                   </label>
                   <div className="flex items-center gap-1.5">
                     <input
@@ -1532,7 +1552,7 @@ export function InspectorPanel({
                         setCopied(true);
                         setTimeout(() => setCopied(false), 1400);
                       }}
-                      title="Копировать URL"
+                      title={tr('Копировать URL', 'Copy URL')}
                       className="w-9 h-9 rounded-lg border border-[#E6E8EC] dark:border-[#32353B] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white shrink-0"
                     >
                       {copied ? <Check className="w-4 h-4 text-[#16A34A]" /> : <Copy className="w-4 h-4" />}
@@ -1542,7 +1562,7 @@ export function InspectorPanel({
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title="Открыть в новой вкладке"
+                        title={tr('Открыть в новой вкладке', 'Open in new tab')}
                         className="w-9 h-9 rounded-lg border border-[#E6E8EC] dark:border-[#32353B] flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#0B72E7] shrink-0"
                       >
                         <ExternalLink className="w-4 h-4" />
@@ -1553,13 +1573,13 @@ export function InspectorPanel({
 
                 <div>
                   <label className="block text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] mb-1">
-                    URL обложки
+                    {tr('URL обложки', 'Cover URL')}
                   </label>
                   <input
                     type="text"
                     value={cover}
                     onChange={(e) => setCover(e.target.value)}
-                    placeholder="https://... или /covers/..."
+                    placeholder={tr('https://... или /covers/...', 'https://... or /covers/...')}
                     className="w-full h-9 px-3 rounded-lg text-[12.5px] font-mono bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:outline-none"
                   />
                 </div>
@@ -1567,7 +1587,7 @@ export function InspectorPanel({
             )}
 
             <div className="text-[11.5px] text-[#8B929E] tabular-nums pt-1">
-              Добавлено {formatShortDate(bookmark.created_at)} · Обновлено {formatShortDate(bookmark.updated_at)}
+              {tr('Добавлено', 'Added')} {formatShortDate(bookmark.created_at)} · {tr('Обновлено', 'Updated')} {formatShortDate(bookmark.updated_at)}
             </div>
           </>
         ) : (
@@ -1583,16 +1603,26 @@ export function InspectorPanel({
                     ) : (
                       <FileDown className="w-4 h-4 text-[#5F6672] dark:text-[#A1A7B3]" />
                     )}
-                    <span>Локальная офлайн-копия</span>
+                    <span>{tr('Локальная офлайн-копия', 'Local Offline Copy')}</span>
                   </h3>
                   <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] mt-0.5 leading-relaxed">
                     {bookmark.snapshot_size > 0
-                      ? `Сохранена на сервере (${formatBytes(bookmark.snapshot_size)}${
-                          bookmark.snapshot_created_at
-                            ? ` · ${formatShortDate(bookmark.snapshot_created_at)}`
-                            : ''
-                        }). Открывается автономно даже при удалении оригинала.`
-                      : 'Сохраняет очищенную статью со встроенными изображениями, без рекламы и cookie-баннеров, в автономный HTML-файл.'}
+                      ? tr(
+                          `Сохранена на сервере (${formatBytes(bookmark.snapshot_size)}${
+                            bookmark.snapshot_created_at
+                              ? ` · ${formatShortDate(bookmark.snapshot_created_at)}`
+                              : ''
+                          }). Открывается автономно даже при удалении оригинала.`,
+                          `Saved on your server (${formatBytes(bookmark.snapshot_size)}${
+                            bookmark.snapshot_created_at
+                              ? ` · ${formatShortDate(bookmark.snapshot_created_at)}`
+                              : ''
+                          }). Opens offline even if the original page disappears.`
+                        )
+                      : tr(
+                          'Сохраняет очищенную статью со встроенными изображениями, без рекламы и cookie-баннеров, в автономный HTML-файл.',
+                          'Saves a clean article with embedded images, free of ads and cookie banners, into a self-contained HTML file.'
+                        )}
                   </p>
                 </div>
               </div>
@@ -1605,7 +1635,7 @@ export function InspectorPanel({
                     className="h-8 px-3 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12px] font-medium inline-flex items-center gap-1.5"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>Открыть копию</span>
+                    <span>{tr('Открыть копию', 'Open copy')}</span>
                   </button>
                   <button
                     type="button"
@@ -1613,23 +1643,23 @@ export function InspectorPanel({
                     className="h-8 px-2.5 rounded-md bg-white dark:bg-[#2E3138] border border-[#D4DCE6] dark:border-[#3F434D] text-[12px] font-medium text-[#2C313A] dark:text-[#E5E7EB] inline-flex items-center gap-1.5 hover:border-[#0B72E7]"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Скачать</span>
+                    <span>{tr('Скачать', 'Download')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={savingPdf}
                     onClick={() => onSaveOfflinePdf(bookmark)}
-                    title="Пересоздать офлайн-копию со свежими данными"
+                    title={tr('Пересоздать офлайн-копию со свежими данными', 'Rebuild offline copy with fresh content')}
                     className="h-8 px-2.5 rounded-md bg-white dark:bg-[#2E3138] border border-[#D4DCE6] dark:border-[#3F434D] text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${savingPdf ? 'animate-spin' : ''}`} />
-                    <span>Обновить</span>
+                    <span>{tr('Обновить', 'Rebuild')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={savingPdf}
                     onClick={() => onDeleteOfflinePdf(bookmark)}
-                    title="Удалить локальную копию"
+                    title={tr('Удалить локальную копию', 'Delete local copy')}
                     className="h-8 px-2 rounded-md text-[12px] text-[#8B929E] hover:text-red-600 hover:bg-red-500/10 inline-flex items-center"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1647,7 +1677,7 @@ export function InspectorPanel({
                   ) : (
                     <FileDown className="w-3.5 h-3.5" />
                   )}
-                  <span>{savingPdf ? 'Сохранение копии...' : 'Сохранить офлайн-копию'}</span>
+                  <span>{savingPdf ? tr('Сохранение копии...', 'Saving copy...') : tr('Сохранить офлайн-копию', 'Save offline copy')}</span>
                 </button>
               )}
             </section>
@@ -1658,7 +1688,7 @@ export function InspectorPanel({
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-[#0B72E7] dark:text-[#58A6FF] shrink-0" />
-                    <span>Краткая выжимка (TL;DR)</span>
+                    <span>{tr('Краткая выжимка (TL;DR)', 'AI Summary (TL;DR)')}</span>
                   </h3>
                   {savedSummary && aiConfigured && (
                     <div className="flex items-center gap-1">
@@ -1666,18 +1696,18 @@ export function InspectorPanel({
                         type="button"
                         disabled={Boolean(aiBusy)}
                         onClick={() => handleGenerateSummary(false)}
-                        title="Обновить выжимку"
+                        title={tr('Обновить выжимку', 'Regenerate summary')}
                         className="h-6 px-2 rounded text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] inline-flex items-center gap-1 disabled:opacity-50"
                       >
                         <RefreshCw className={`w-3 h-3 ${aiBusy === 'summary' ? 'animate-spin' : ''}`} />
-                        <span>Обновить</span>
+                        <span>{tr('Обновить', 'Refresh')}</span>
                       </button>
                       <button
                         type="button"
                         disabled={Boolean(aiBusy)}
                         onClick={handleDeleteSummary}
-                        title="Удалить выжимку"
-                        aria-label="Удалить выжимку"
+                        title={tr('Удалить выжимку', 'Delete summary')}
+                        aria-label={tr('Удалить выжимку', 'Delete summary')}
                         className="w-6 h-6 rounded flex items-center justify-center text-[#8B929E] hover:text-red-600 hover:bg-red-500/10 disabled:opacity-50"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -1713,7 +1743,7 @@ export function InspectorPanel({
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
-                        <span>{summaryCopied ? 'Скопировано' : 'Копировать'}</span>
+                        <span>{summaryCopied ? tr('Скопировано', 'Copied') : tr('Копировать', 'Copy')}</span>
                       </button>
                       <button
                         type="button"
@@ -1726,14 +1756,17 @@ export function InspectorPanel({
                         ) : (
                           <FileText className="w-3 h-3" />
                         )}
-                        <span>{summarySavedToNote ? 'Добавлено в заметку' : 'В заметку'}</span>
+                        <span>{summarySavedToNote ? tr('Добавлено в заметку', 'Added to note') : tr('В заметку', 'Add to note')}</span>
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
-                      ИИ прочитает сохранённый текст статьи (или загрузит страницу) и соберёт 3–5 главных тезисов.
+                      {tr(
+                        'ИИ прочитает сохранённый текст статьи (или загрузит страницу) и соберёт 3–5 главных тезисов.',
+                        'AI will read the saved article text (or fetch the page) and distill 3–5 key takeaways.'
+                      )}
                     </p>
                     <button
                       type="button"
@@ -1746,7 +1779,7 @@ export function InspectorPanel({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>{aiBusy === 'summary' ? 'Составление выжимки...' : 'Сделать выжимку'}</span>
+                      <span>{aiBusy === 'summary' ? tr('Составление выжимки...', 'Summarizing...') : tr('Сделать выжимку', 'Summarize')}</span>
                     </button>
                   </div>
                 )}
@@ -1758,7 +1791,7 @@ export function InspectorPanel({
               <div className="flex items-center justify-between">
                 <h3 className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-1.5">
                   <Highlighter className="w-4 h-4 text-[#D97706]" />
-                  <span>Выделения и цитаты</span>
+                  <span>{tr('Выделения и цитаты', 'Highlights & Quotes')}</span>
                 </h3>
                 <span className="text-[11.5px] tabular-nums text-[#8B929E]">
                   {bookmark.highlights.length}
@@ -1770,14 +1803,14 @@ export function InspectorPanel({
                   rows={2}
                   value={hlText}
                   onChange={(e) => setHlText(e.target.value)}
-                  placeholder="Сохранить важную цитату со страницы..."
+                  placeholder={tr('Сохранить важную цитату со страницы...', 'Save an important quote from the page...')}
                   className="w-full px-3 py-2 rounded-lg text-[13px] bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:outline-none resize-none"
                 />
                 <input
                   type="text"
                   value={hlNote}
                   onChange={(e) => setHlNote(e.target.value)}
-                  placeholder="Комментарий к выделению (необязательно)"
+                  placeholder={tr('Комментарий к выделению (необязательно)', 'Comment on highlight (optional)')}
                   className="w-full h-8 px-3 rounded-lg text-[12.5px] bg-[#F6F7F9] dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#32353B] focus:border-[#0B72E7] focus:outline-none"
                 />
                 <div className="flex items-center justify-between gap-2">
@@ -1786,7 +1819,7 @@ export function InspectorPanel({
                       <button
                         key={colorKey}
                         type="button"
-                        title={HIGHLIGHT_STYLES[colorKey].label}
+                        title={isEn ? HIGHLIGHT_STYLES[colorKey].labelEn : HIGHLIGHT_STYLES[colorKey].label}
                         onClick={() => setHlColor(colorKey)}
                         className={`w-5 h-5 rounded-full flex items-center justify-center transition-transform ${
                           hlColor === colorKey ? 'ring-2 ring-offset-2 ring-[#0B72E7] dark:ring-offset-[#1E1F23] scale-105' : ''
@@ -1802,7 +1835,7 @@ export function InspectorPanel({
                     className="h-8 px-3 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-50 text-white text-[12px] font-medium inline-flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Добавить</span>
+                    <span>{tr('Добавить', 'Add')}</span>
                   </button>
                 </div>
               </form>
@@ -1821,7 +1854,7 @@ export function InspectorPanel({
                           <button
                             type="button"
                             onClick={() => handleDeleteHighlight(hl.id)}
-                            aria-label="Удалить выделение"
+                            aria-label={tr('Удалить выделение', 'Delete highlight')}
                             className="text-[#8B929E] hover:text-red-600 shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -1841,7 +1874,7 @@ export function InspectorPanel({
             <section className="pt-3 border-t border-[#ECEEF2] dark:border-[#2B2D32] space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-[13px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-                  Постоянная офлайн-копия
+                  {tr('Постоянная офлайн-копия', 'Permanent Text Copy')}
                 </h3>
                 <button
                   type="button"
@@ -1850,7 +1883,7 @@ export function InspectorPanel({
                   className="text-[12px] text-[#0B72E7] dark:text-[#58A6FF] hover:underline inline-flex items-center gap-1 disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
-                  <span>{readerContent ? 'Обновить' : 'Скачать текст'}</span>
+                  <span>{readerContent ? tr('Обновить', 'Refresh') : tr('Скачать текст', 'Download text')}</span>
                 </button>
               </div>
 
@@ -1862,7 +1895,10 @@ export function InspectorPanel({
                 </div>
               ) : (
                 <p className="text-[12.5px] text-[#8B929E] leading-relaxed">
-                  Текстовая копия ещё не сохранена. Нажмите «Скачать текст», чтобы сохранить содержимое страницы локально в SQLite на вашем сервере.
+                  {tr(
+                    'Текстовая копия ещё не сохранена. Нажмите «Скачать текст», чтобы сохранить содержимое страницы локально в SQLite на вашем сервере.',
+                    'Text copy is not saved yet. Click "Download text" to store the page content locally in SQLite on your server.'
+                  )}
                 </p>
               )}
             </section>
@@ -1880,7 +1916,7 @@ export function InspectorPanel({
               className="h-9 px-3 rounded-lg text-[12.5px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 inline-flex items-center gap-1.5"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Удалить навсегда</span>
+              <span>{tr('Удалить навсегда', 'Delete permanently')}</span>
             </button>
             <button
               type="button"
@@ -1888,7 +1924,7 @@ export function InspectorPanel({
               className="h-9 px-4 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[13px] font-medium inline-flex items-center gap-1.5"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Восстановить</span>
+              <span>{tr('Восстановить', 'Restore')}</span>
             </button>
           </>
         ) : (
@@ -1899,7 +1935,7 @@ export function InspectorPanel({
               className="h-9 px-3 rounded-lg text-[12.5px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 inline-flex items-center gap-1.5 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
-              <span>В корзину</span>
+              <span>{tr('В корзину', 'Move to Trash')}</span>
             </button>
 
             {(tab === 'edit' || isLocalItem) && (
@@ -1912,10 +1948,10 @@ export function InspectorPanel({
                 {savedFeedback ? (
                   <>
                     <Check className="w-4 h-4" />
-                    <span>Сохранено</span>
+                    <span>{tr('Сохранено', 'Saved')}</span>
                   </>
                 ) : (
-                  <span>{saving ? 'Сохранение...' : 'Сохранить'}</span>
+                  <span>{saving ? tr('Сохранение...', 'Saving...') : tr('Сохранить', 'Save')}</span>
                 )}
               </button>
             )}

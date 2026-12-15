@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Download, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useI18n } from '../i18n';
 
 interface PWAInstallButtonProps {
   variant?: 'icon' | 'panel';
@@ -8,6 +9,7 @@ interface PWAInstallButtonProps {
 
 export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { tr } = useI18n();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   const iosGuideModal = showIOSGuide ? (
@@ -21,12 +23,12 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[14.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-            Установка на iPhone и iPad
+            {tr('Установка на iPhone и iPad', 'Install on iPhone and iPad')}
           </h3>
           <button
             type="button"
             onClick={() => setShowIOSGuide(false)}
-            aria-label="Закрыть"
+            aria-label={tr('Закрыть', 'Close')}
             className="w-7 h-7 rounded-md flex items-center justify-center text-[#7A8290] hover:bg-[#F1F3F6] dark:hover:bg-[#2E3138]"
           >
             <X className="w-4 h-4" />
@@ -34,27 +36,32 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
         </div>
         <ol className="text-[13px] text-[#4B525E] dark:text-[#C5CAD4] space-y-2 pl-4 list-decimal leading-relaxed">
           <li>
-            Нажмите кнопку{' '}
+            {tr('Нажмите кнопку ', 'Tap the ')}
             <strong className="font-semibold text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1">
-              <Share className="w-3.5 h-3.5 text-[#0B72E7]" /> Поделиться
-            </strong>{' '}
-            в нижней панели Safari.
+              <Share className="w-3.5 h-3.5 text-[#0B72E7]" /> {tr('Поделиться', 'Share')}
+            </strong>
+            {tr(' в нижней панели Safari.', ' button in the Safari toolbar.')}
           </li>
           <li>
-            Прокрутите меню вниз и выберите{' '}
+            {tr('Прокрутите меню вниз и выберите ', 'Scroll down the menu and choose ')}
             <strong className="font-semibold text-[#181A1F] dark:text-[#F1F3F5]">
-              На экран «Домой»
+              {tr('На экран «Домой»', 'Add to Home Screen')}
             </strong>
             .
           </li>
-          <li>Нажмите «Добавить» — Dropkeep откроется как отдельное приложение.</li>
+          <li>
+            {tr(
+              'Нажмите «Добавить» — Dropkeep откроется как отдельное приложение.',
+              'Tap "Add" — Dropkeep will launch as a standalone app.'
+            )}
+          </li>
         </ol>
         <button
           type="button"
           onClick={() => setShowIOSGuide(false)}
           className="w-full h-9 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[13px] font-medium"
         >
-          Понятно
+          {tr('Понятно', 'Got it')}
         </button>
       </div>
     </div>
@@ -70,8 +77,8 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
           onClick={() => {
             void install();
           }}
-          title="Установить Dropkeep как приложение (PWA)"
-          aria-label="Установить Dropkeep как приложение"
+          title={tr('Установить Dropkeep как приложение (PWA)', 'Install Dropkeep as an app (PWA)')}
+          aria-label={tr('Установить Dropkeep как приложение', 'Install Dropkeep as an app')}
           className="w-8 h-8 rounded-md flex items-center justify-center text-[#0B72E7] dark:text-[#58A6FF] hover:bg-[#E8F1FD] dark:hover:bg-[#192B44] transition-colors"
         >
           <Download className="w-4 h-4" />
@@ -85,8 +92,8 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
           <button
             type="button"
             onClick={() => setShowIOSGuide(true)}
-            title="Установить на экран «Домой»"
-            aria-label="Установить на iPhone или iPad"
+            title={tr('Установить на экран «Домой»', 'Add to Home Screen')}
+            aria-label={tr('Установить на iPhone или iPad', 'Install on iPhone or iPad')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[#0B72E7] dark:text-[#58A6FF] hover:bg-[#E8F1FD] dark:hover:bg-[#192B44] transition-colors"
           >
             <Smartphone className="w-4 h-4" />
@@ -106,20 +113,26 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
         <div className="space-y-0.5 min-w-0">
           <div className="text-[13px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
             {isInstalled
-              ? 'Приложение Dropkeep уже установлено'
-              : 'Android, iOS и настольные браузеры'}
+              ? tr('Приложение Dropkeep уже установлено', 'Dropkeep app is already installed')
+              : tr('Android, iOS и настольные браузеры', 'Android, iOS, and desktop browsers')}
           </div>
           <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3]">
             {isInstalled
-              ? 'Работает в отдельном окне. На Android доступно сохранение через системное меню «Поделиться».'
-              : 'Открывается как отдельное приложение без панели браузера. На Android появляется в меню «Поделиться».'}
+              ? tr(
+                  'Работает в отдельном окне. На Android доступно сохранение через системное меню «Поделиться».',
+                  'Runs in a standalone window. On Android, you can save links directly from the system Share sheet.'
+                )
+              : tr(
+                  'Открывается как отдельное приложение без панели браузера. На Android появляется в меню «Поделиться».',
+                  'Opens as a standalone app without browser chrome. On Android, it appears in the system Share menu.'
+                )}
           </div>
         </div>
 
         {isInstalled ? (
           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
             <CheckCircle2 className="w-4 h-4" />
-            <span>Установлено</span>
+            <span>{tr('Установлено', 'Installed')}</span>
           </span>
         ) : isInstallable ? (
           <button
@@ -130,7 +143,7 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
             className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Установить приложение</span>
+            <span>{tr('Установить приложение', 'Install app')}</span>
           </button>
         ) : isIOS ? (
           <button
@@ -139,11 +152,11 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
             className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span>Как установить на iOS</span>
+            <span>{tr('Как установить на iOS', 'How to install on iOS')}</span>
           </button>
         ) : (
           <span className="text-[12px] text-[#7A8290] dark:text-[#98A0AE] whitespace-nowrap shrink-0">
-            Меню браузера → «Установить»
+            {tr('Меню браузера → «Установить»', 'Browser menu → "Install"')}
           </span>
         )}
       </div>
