@@ -35,17 +35,16 @@ import type {
   ViewMode,
 } from './types';
 import { isYouTubeUrl } from './utils/icons';
-import { loadPreferences, savePreferences } from './utils/preferences';
-
-const DEFAULT_DISPLAY_FIELDS: DisplayFields = {
-  cover: true,
-  title: true,
-  note: true,
-  excerpt: true,
-  highlights: true,
-  tags: true,
-  info: true,
-};
+import {
+  type ContextViewSettings,
+  type ContextViewSettingsMap,
+  getViewContextKey,
+  loadContextViewSettingsMap,
+  loadGlobalDefaultViewSettings,
+  loadPreferences,
+  saveContextViewSettingsMap,
+  savePreferences,
+} from './utils/preferences';
 
 const EMPTY_STATS: SmartStats = {
   all: 0,
@@ -278,46 +277,9 @@ export default function App() {
   const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
   const darkMode = preferences.theme === 'dark';
 
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    try {
-      const saved = window.localStorage.getItem('dropkeep_view') as ViewMode | null;
-      if (saved && ['list', 'grid', 'headlines', 'masonry'].includes(saved)) return saved;
-    } catch {
-      // ignore
-    }
-    return loadPreferences().defaultViewMode;
-  });
-
-  const [columnCount, setColumnCount] = useState<number>(() => {
-    try {
-      const saved = Number(window.localStorage.getItem('dropkeep_columns'));
-      if (!Number.isNaN(saved) && saved >= 0 && saved <= 6) return saved;
-    } catch {
-      // ignore
-    }
-    return 0;
-  });
-
-  const [displayFields, setDisplayFields] = useState<DisplayFields>(() => {
-    try {
-      const raw = window.localStorage.getItem('dropkeep_display_fields');
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<DisplayFields>;
-        return {
-          cover: parsed.cover ?? true,
-          title: parsed.title ?? true,
-          note: parsed.note ?? true,
-          excerpt: parsed.excerpt ?? true,
-          highlights: parsed.highlights ?? true,
-          tags: parsed.tags ?? true,
-          info: parsed.info ?? true,
-        };
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_DISPLAY_FIELDS;
-  });
+  const [viewSettingsByContext, setViewSettingsByContext] = useState<ContextViewSettingsMap>(() =>
+    loadContextViewSettingsMap(loadPreferences().defaultViewMode)
+  );
 
   const [sortMode, setSortMode] = useState<SortMode>(() => {
     try {
@@ -339,6 +301,29 @@ export default function App() {
   );
   const [activeFilter, setActiveFilter] = useState<SmartFilter>(initialNav.activeFilter);
   const [activeTag, setActiveTag] = useState<string | null>(initialNav.activeTag);
+
+  const viewContextKey = useMemo(
+    () =>
+      getViewContextKey({
+        scope,
+        activeCollectionId,
+        activeFilter,
+        activeTag,
+      }),
+    [scope, activeCollectionId, activeFilter, activeTag]
+  );
+
+  const defaultContextView = useMemo<ContextViewSettings>(
+    () => loadGlobalDefaultViewSettings(preferences.defaultViewMode),
+    [preferences.defaultViewMode]
+  );
+
+  const customContextView = viewSettingsByContext[viewContextKey];
+  const activeViewSettings = customContextView || defaultContextView;
+  const viewMode = activeViewSettings.viewMode;
+  const columnCount = activeViewSettings.columnCount;
+  const displayFields = activeViewSettings.displayFields;
+  const isCustomViewForContext = Boolean(customContextView);
   const [search, setSearch] = useState('');
   const [aiConfigured, setAiConfigured] = useState(false);
   const [smartSearchMode, setSmartSearchMode] = useState(false);
@@ -475,7 +460,6 @@ export default function App() {
   const handleUpdatePreferences = useCallback((patch: Partial<AppPreferences>) => {
     setPreferences((prev) => ({ ...prev, ...patch }));
     if (patch.defaultViewMode) {
-      setViewMode(patch.defaultViewMode);
       try {
         window.localStorage.setItem('dropkeep_view', patch.defaultViewMode);
       } catch {
@@ -484,36 +468,59 @@ export default function App() {
     }
   }, []);
 
-  const handleViewModeChange = (mode: ViewMode) => {
-    setViewMode(mode);
-    try {
-      window.localStorage.setItem('dropkeep_view', mode);
-    } catch {
-      // ignore
-    }
-  };
+  const updateCurrentContextView = useCallback(
+    (updater: (current: ContextViewSettings) => ContextViewSettings) => {
+      setViewSettingsByContext((prev) => {
+        const current = prev[viewContextKey] || defaultContextView;
+        const nextForKey = updater(current);
+        const nextMap: ContextViewSettingsMap = {
+          ...prev,
+          [viewContextKey]: nextForKey,
+        };
+        saveContextViewSettingsMap(nextMap);
+        return nextMap;
+      });
+    },
+    [viewContextKey, defaultContextView]
+  );
 
-  const handleColumnCountChange = (cols: number) => {
-    const clamped = Math.max(0, Math.min(6, Math.round(cols)));
-    setColumnCount(clamped);
-    try {
-      window.localStorage.setItem('dropkeep_columns', String(clamped));
-    } catch {
-      // ignore
-    }
-  };
+  const handleViewModeChange = useCallback(
+    (mode: ViewMode) => {
+      updateCurrentContextView((curr) => ({ ...curr, viewMode: mode }));
+    },
+    [updateCurrentContextView]
+  );
 
-  const handleToggleDisplayField = (field: keyof DisplayFields) => {
-    setDisplayFields((prev) => {
-      const next = { ...prev, [field]: !prev[field] };
-      try {
-        window.localStorage.setItem('dropkeep_display_fields', JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
+  const handleColumnCountChange = useCallback(
+    (cols: number) => {
+      const clamped = Math.max(0, Math.min(6, Math.round(cols)));
+      updateCurrentContextView((curr) => ({ ...curr, columnCount: clamped }));
+    },
+    [updateCurrentContextView]
+  );
+
+  const handleToggleDisplayField = useCallback(
+    (field: keyof DisplayFields) => {
+      updateCurrentContextView((curr) => ({
+        ...curr,
+        displayFields: {
+          ...curr.displayFields,
+          [field]: !curr.displayFields[field],
+        },
+      }));
+    },
+    [updateCurrentContextView]
+  );
+
+  const handleResetContextView = useCallback(() => {
+    setViewSettingsByContext((prev) => {
+      if (!(viewContextKey in prev)) return prev;
+      const nextMap = { ...prev };
+      delete nextMap[viewContextKey];
+      saveContextViewSettingsMap(nextMap);
+      return nextMap;
     });
-  };
+  }, [viewContextKey]);
 
   // Check auth status on initial mount
   const checkAuth = useCallback(async () => {
@@ -1619,6 +1626,7 @@ export default function App() {
           displayFields={displayFields}
           sortMode={sortMode}
           columnCount={columnCount}
+          isCustomViewForContext={isCustomViewForContext}
           onSearchChange={handleSearchChange}
           onToggleSmartSearch={handleToggleSmartSearch}
           onRunSmartSearch={() => runSmartSearch()}
@@ -1626,6 +1634,7 @@ export default function App() {
           onToggleDisplayField={handleToggleDisplayField}
           onSortModeChange={setSortMode}
           onColumnCountChange={handleColumnCountChange}
+          onResetContextView={handleResetContextView}
           onToggleSelectAll={handleToggleSelectAll}
           onOpenAddModal={handleOpenAddModal}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
@@ -1711,9 +1720,12 @@ export default function App() {
               viewMode={viewMode}
               displayFields={displayFields}
               columnCount={columnCount}
+              contextLabel={getHeaderTitle()}
+              isCustomForContext={isCustomViewForContext}
               onViewModeChange={handleViewModeChange}
               onToggleField={handleToggleDisplayField}
               onColumnCountChange={handleColumnCountChange}
+              onResetContextView={handleResetContextView}
             />
 
             {/* Mobile Sort selector */}

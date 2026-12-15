@@ -978,20 +978,25 @@ export function SettingsModal({
                   >
                     Вид по умолчанию
                   </label>
-                  <select
-                    id="pref-default-view"
-                    value={preferences.defaultViewMode}
-                    onChange={(e) =>
-                      onUpdatePreferences({ defaultViewMode: e.target.value as ViewMode })
-                    }
-                    className="h-9 px-3 rounded-lg text-[13px] bg-white dark:bg-[#2A2C32] border border-[#D4DCE6] dark:border-[#3A3D46] text-[#181A1F] dark:text-[#F1F3F5] focus:border-[#0B72E7] focus:outline-none w-full max-w-[260px]"
-                  >
-                    {VIEW_MODE_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-1">
+                    <select
+                      id="pref-default-view"
+                      value={preferences.defaultViewMode}
+                      onChange={(e) =>
+                        onUpdatePreferences({ defaultViewMode: e.target.value as ViewMode })
+                      }
+                      className="h-9 px-3 rounded-lg text-[13px] bg-white dark:bg-[#2A2C32] border border-[#D4DCE6] dark:border-[#3A3D46] text-[#181A1F] dark:text-[#F1F3F5] focus:border-[#0B72E7] focus:outline-none w-full max-w-[260px]"
+                    >
+                      {VIEW_MODE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11.5px] text-[#7A828F] dark:text-[#8E94A0]">
+                      Для фильтров и разделов, где вид не настроен отдельно.
+                    </p>
+                  </div>
                 </div>
 
                 {/* Bookmark Click Action */}

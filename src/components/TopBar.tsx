@@ -32,6 +32,7 @@ interface TopBarProps {
   displayFields: DisplayFields;
   sortMode: SortMode;
   columnCount: number;
+  isCustomViewForContext?: boolean;
   onSearchChange: (val: string) => void;
   onToggleSmartSearch: () => void;
   onRunSmartSearch: () => void;
@@ -39,6 +40,7 @@ interface TopBarProps {
   onToggleDisplayField: (field: keyof DisplayFields) => void;
   onSortModeChange: (sort: SortMode) => void;
   onColumnCountChange: (cols: number) => void;
+  onResetContextView?: () => void;
   onToggleSelectAll: () => void;
   onOpenAddModal: (mode?: AddModalMode) => void;
   onOpenMobileSidebar: () => void;
@@ -78,6 +80,7 @@ export function TopBar({
   displayFields,
   sortMode,
   columnCount,
+  isCustomViewForContext = false,
   onSearchChange,
   onToggleSmartSearch,
   onRunSmartSearch,
@@ -85,6 +88,7 @@ export function TopBar({
   onToggleDisplayField,
   onSortModeChange,
   onColumnCountChange,
+  onResetContextView,
   onToggleSelectAll,
   onOpenAddModal,
   onOpenMobileSidebar,
@@ -392,9 +396,12 @@ export function TopBar({
             viewMode={viewMode}
             displayFields={displayFields}
             columnCount={columnCount}
+            contextLabel={title}
+            isCustomForContext={isCustomViewForContext}
             onViewModeChange={onViewModeChange}
             onToggleField={onToggleDisplayField}
             onColumnCountChange={onColumnCountChange}
+            onResetContextView={onResetContextView}
           />
         </div>
 

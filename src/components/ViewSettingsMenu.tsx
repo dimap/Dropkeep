@@ -30,22 +30,28 @@ interface ViewSettingsMenuProps {
   viewMode: ViewMode;
   displayFields: DisplayFields;
   columnCount: number;
+  contextLabel?: string;
+  isCustomForContext?: boolean;
   align?: 'left' | 'right';
   compact?: boolean;
   onViewModeChange: (mode: ViewMode) => void;
   onToggleField: (field: keyof DisplayFields) => void;
   onColumnCountChange: (cols: number) => void;
+  onResetContextView?: () => void;
 }
 
 export function ViewSettingsMenu({
   viewMode,
   displayFields,
   columnCount,
+  contextLabel,
+  isCustomForContext = false,
   align = 'right',
   compact = false,
   onViewModeChange,
   onToggleField,
   onColumnCountChange,
+  onResetContextView,
 }: ViewSettingsMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -96,6 +102,23 @@ export function ViewSettingsMenu({
             align === 'left' ? 'left-0' : 'right-0'
           } top-[calc(100%+6px)] w-[256px] rounded-xl bg-white dark:bg-[#25262A] border border-[#E6E8EC] dark:border-[#363840] shadow-xl py-2 z-40 select-none`}
         >
+          {contextLabel && (
+            <div className="px-3.5 pt-0.5 pb-1.5 mb-1.5 border-b border-[#ECEEF2] dark:border-[#34363E] flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-medium text-[#7A828F] dark:text-[#8E94A0] truncate">
+                Вид: {contextLabel}
+              </span>
+              {isCustomForContext && onResetContextView && (
+                <button
+                  type="button"
+                  onClick={onResetContextView}
+                  className="text-[11px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline shrink-0 cursor-pointer"
+                >
+                  Сбросить
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Section 1: 4 View Modes */}
           <div className="px-1.5 space-y-0.5">
             {VIEW_MODES.map((m) => {
