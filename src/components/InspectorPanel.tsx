@@ -15,6 +15,7 @@ import {
   Folder,
   Globe,
   Highlighter,
+  History,
   Image as ImageIcon,
   ListChecks,
   Loader2,
@@ -44,7 +45,14 @@ import type {
   TagCount,
   TodoItem,
 } from '../types';
-import { formatBytes, formatShortDate, isSafeExternalHref, isYouTubeUrl } from '../utils/icons';
+import {
+  formatBytes,
+  formatShortDate,
+  getProxyOpenUrl,
+  getWaybackMachineUrl,
+  isSafeExternalHref,
+  isYouTubeUrl,
+} from '../utils/icons';
 import {
   formatTodoItemsForAi,
   getCardColorOption,
@@ -61,6 +69,7 @@ interface InspectorPanelProps {
   collections: Collection[];
   allTags: TagCount[];
   aiConfigured: boolean;
+  scraperProxyConfigured?: boolean;
   savingPdf: boolean;
   fallbackCoverStyle?: FallbackCoverStyle;
   mode?: 'preview' | 'edit';
@@ -144,6 +153,7 @@ export function InspectorPanel({
   collections,
   allTags,
   aiConfigured,
+  scraperProxyConfigured = false,
   savingPdf,
   fallbackCoverStyle = 'minimal',
   mode = 'edit',
@@ -1213,6 +1223,40 @@ export function InspectorPanel({
                           )}
                         </div>
                       </div>
+                    </div>
+                  )}
+
+                  {(bookmark.link_status === 'broken' || bookmark.link_status === 'local_blocked') && (
+                    <div className="pt-1.5 border-t border-[#E6E8EC] dark:border-[#32353B] flex flex-wrap items-center gap-2">
+                      {bookmark.link_status === 'local_blocked' && isSafeExternalHref(bookmark.url) && (
+                        scraperProxyConfigured ? (
+                          <a
+                            href={getProxyOpenUrl(bookmark.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span>Открыть через прокси</span>
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-[#7A828F] dark:text-[#8E96A4]">
+                            Чтобы открывать через прокси, задайте SCRAPER_PROXY_URL на сервере
+                          </span>
+                        )
+                      )}
+
+                      {getWaybackMachineUrl(bookmark.url) && (
+                        <a
+                          href={getWaybackMachineUrl(bookmark.url)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-7 px-2.5 rounded-md border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] bg-white dark:bg-[#222428] text-[11.5px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <History className="w-3 h-3 shrink-0 text-[#0B72E7] dark:text-[#58A6FF]" />
+                          <span>Wayback Machine</span>
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>

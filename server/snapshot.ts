@@ -5,6 +5,7 @@ import * as cheerio from 'cheerio';
 import { parseHTML } from 'linkedom';
 import {
   fetchBinarySafe,
+  fetchProxiedDocumentSafe,
   fetchRawHtmlSafe,
   fetchTextAssetSafe,
   formatScrapeError,
@@ -408,7 +409,8 @@ async function expandCssImports(
   referer: string,
   budget: { remainingCssBytes: number },
   imageUrlBag: Set<string>,
-  fontUrlBag: Set<string>
+  fontUrlBag: Set<string>,
+  forceProxy = false
 ): Promise<string> {
   const importRegex = /@import\s+(?:url\(\s*(['"]?)([^'")]+)\1\s*\)|(['"])([^'"]+)\3)([^;]*);/gi;
   const matches = Array.from(cssText.matchAll(importRegex)).slice(0, MAX_CSS_IMPORTS_PER_SHEET);
@@ -430,7 +432,7 @@ async function expandCssImports(
       resolved,
       Math.min(MAX_SINGLE_CSS_BYTES, budget.remainingCssBytes),
       6000,
-      { referer }
+      { referer, forceProxy }
     );
     if (!fetched || !fetched.text) {
       result = result.replace(m[0], '');
@@ -458,7 +460,8 @@ async function expandCssImports(
  */
 async function inlineRemoteImages(
   urls: string[],
-  referer: string
+  referer: string,
+  forceProxy = false
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const unique = Array.from(new Set(urls)).slice(0, MAX_INLINE_IMAGES);
@@ -473,7 +476,10 @@ async function inlineRemoteImages(
       const idx = cursor++;
       const url = unique[idx];
       try {
-        const asset = await fetchBinarySafe(url, MAX_SINGLE_IMAGE_BYTES, 6500, { referer });
+        const asset = await fetchBinarySafe(url, MAX_SINGLE_IMAGE_BYTES, 6500, {
+          referer,
+          forceProxy,
+        });
         if (!asset || asset.buffer.byteLength === 0) continue;
         const mime = detectImageOrSvgMime(asset.buffer, asset.contentType);
         if (!mime) continue;
@@ -502,7 +508,8 @@ async function inlineRemoteImages(
  */
 async function inlineRemoteFonts(
   urls: string[],
-  referer: string
+  referer: string,
+  forceProxy = false
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const unique = Array.from(new Set(urls)).slice(0, MAX_INLINE_FONTS);
@@ -520,6 +527,7 @@ async function inlineRemoteFonts(
         const asset = await fetchBinarySafe(url, MAX_SINGLE_FONT_BYTES, 5500, {
           referer,
           accept: 'font/woff2,font/woff,*/*;q=0.5',
+          forceProxy,
         });
         if (!asset || asset.buffer.byteLength === 0) continue;
         const mime = detectFontMime(asset.buffer, url, asset.contentType);
@@ -647,10 +655,11 @@ function extractReaderTextQuick(rawHtml: string, baseUrl: URL): { text: string; 
 async function archiveFullWebPageHtml(
   rawHtml: string,
   baseUrl: URL,
-  meta: { createdAt: string; originalUrl: string; titleFallback: string }
+  meta: { createdAt: string; originalUrl: string; titleFallback: string; forceProxy?: boolean }
 ): Promise<string> {
   const $ = cheerio.load(rawHtml);
   const referer = baseUrl.href;
+  const forceProxy = Boolean(meta.forceProxy);
 
   // 1. Rescue real <img> tags inside <noscript> fallbacks if their sibling <img> lacks a real src
   $('noscript').each((_, node) => {
@@ -756,7 +765,7 @@ async function archiveFullWebPageHtml(
           sheetUrl,
           Math.min(MAX_SINGLE_CSS_BYTES, cssBudget.remainingCssBytes),
           7000,
-          { referer }
+          { referer, forceProxy }
         );
         if (!res || !res.text) continue;
         cssBudget.remainingCssBytes -= Buffer.byteLength(res.text, 'utf8');
@@ -766,7 +775,8 @@ async function archiveFullWebPageHtml(
           referer,
           cssBudget,
           imageUrlBag,
-          fontUrlBag
+          fontUrlBag,
+          forceProxy
         );
         fetchedStylesheets.set(sheetUrl, { css: processed });
       } catch {
@@ -869,8 +879,8 @@ async function archiveFullWebPageHtml(
 
   // 8. Download and embed images & compact webfonts concurrently
   const [inlinedImages, inlinedFonts] = await Promise.all([
-    inlineRemoteImages(Array.from(imageUrlBag), referer),
-    inlineRemoteFonts(Array.from(fontUrlBag), referer),
+    inlineRemoteImages(Array.from(imageUrlBag), referer, forceProxy),
+    inlineRemoteFonts(Array.from(fontUrlBag), referer, forceProxy),
   ]);
 
   const combinedAssets = new Map<string, string>([...inlinedImages, ...inlinedFonts]);
@@ -1252,3 +1262,119 @@ export async function generateBookmarkPdfSnapshot(
   const sizeBytes = fs.statSync(htmlTargetPath).size;
   return { sizeBytes, createdAt, readerContent, format: 'html' };
 }
+
+export async function fetchProxiedBookmarkContent(
+  rawUrl: string,
+  titleFallback: string
+): Promise<{
+  kind: 'html' | 'binary' | 'text';
+  status: number;
+  contentType: string;
+  body: string | Buffer;
+}> {
+  const doc = await fetchProxiedDocumentSafe(rawUrl);
+  const baseMime = doc.contentType.split(';')[0].trim().toLowerCase();
+  const headSample = doc.buffer.subarray(0, 512).toString('utf8');
+  const looksLikeHtml =
+    baseMime.includes('text/html') ||
+    baseMime.includes('application/xhtml') ||
+    (!baseMime && /^\s*<!doctype\s+html|^\s*<html[\s>]/i.test(headSample));
+
+  if (looksLikeHtml) {
+    if (doc.buffer.byteLength === 0) {
+      throw new Error(`Сайт вернул пустой ответ (HTTP ${doc.status || '—'})`);
+    }
+    const rawHtml = doc.buffer.toString('utf8');
+    const safeHtml = await archiveFullWebPageHtml(rawHtml, doc.finalUrl, {
+      createdAt: new Date().toISOString(),
+      originalUrl: rawUrl,
+      titleFallback,
+      forceProxy: true,
+    });
+    return {
+      kind: 'html',
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: safeHtml,
+    };
+  }
+
+  if (baseMime === 'application/pdf') {
+    return {
+      kind: 'binary',
+      status: 200,
+      contentType: 'application/pdf',
+      body: doc.buffer,
+    };
+  }
+
+  if (baseMime === 'image/svg+xml') {
+    return {
+      kind: 'binary',
+      status: 200,
+      contentType: 'image/svg+xml; charset=utf-8',
+      body: sanitizeSvgBuffer(doc.buffer),
+    };
+  }
+
+  if (/^image\/(png|jpeg|jpg|gif|webp|avif|x-icon|vnd\.microsoft\.icon)$/.test(baseMime)) {
+    return {
+      kind: 'binary',
+      status: 200,
+      contentType: baseMime,
+      body: doc.buffer,
+    };
+  }
+
+  return {
+    kind: 'text',
+    status: 200,
+    contentType: 'text/plain; charset=utf-8',
+    body: doc.buffer.toString('utf8'),
+  };
+}
+
+export function renderProxyErrorHtml(params: {
+  title: string;
+  message: string;
+  targetUrl?: string;
+}): string {
+  const safeTarget =
+    params.targetUrl && (params.targetUrl.startsWith('http://') || params.targetUrl.startsWith('https://'))
+      ? params.targetUrl
+      : '';
+  const waybackHref = safeTarget ? `https://web.archive.org/web/${safeTarget}` : '';
+
+  return `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeHtml(params.title)}</title>
+<style>
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#f6f7f9; color:#181a1f; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; box-sizing:border-box; }
+  .card { max-width:520px; width:100%; background:#fff; border:1px solid #e2e5eb; border-radius:12px; padding:24px; box-shadow:0 8px 24px rgba(15,23,42,0.06); }
+  h1 { margin:0 0 8px; font-size:18px; line-height:1.35; }
+  p { margin:0 0 18px; font-size:14px; line-height:1.55; color:#5f6672; word-break:break-word; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; }
+  a { display:inline-flex; align-items:center; padding:8px 14px; border-radius:8px; font-size:13px; font-weight:500; text-decoration:none; border:1px solid #d4dce6; color:#181a1f; background:#fff; }
+  a.primary { background:#0b72e7; border-color:#0b72e7; color:#fff; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>${escapeHtml(params.title)}</h1>
+    <p>${escapeHtml(params.message)}</p>
+    ${
+      safeTarget
+        ? `<div class="actions">
+            <a class="primary" href="${escapeHtml(safeTarget)}" target="_blank" rel="noopener noreferrer">Открыть напрямую</a>
+            <a href="${escapeHtml(waybackHref)}" target="_blank" rel="noopener noreferrer">Wayback Machine</a>
+          </div>`
+        : ''
+    }
+  </div>
+</body>
+</html>`;
+}
+

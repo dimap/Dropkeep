@@ -110,9 +110,11 @@ import {
 } from './server/screenshot.ts';
 import {
   checkGotenbergHealth,
+  fetchProxiedBookmarkContent,
   generateBookmarkPdfSnapshot,
   getSnapshotFileInfo,
   removeSnapshotFile,
+  renderProxyErrorHtml,
 } from './server/snapshot.ts';
 import {
   generateTelegramPairingCode,
@@ -776,6 +778,76 @@ async function startServer(): Promise<void> {
       `${disposition}; filename="dropkeep-offline.${info.extension}"; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.' + info.extension)}`
     );
     fs.createReadStream(info.filePath).pipe(res);
+  });
+
+  // --- Sandboxed Proxy Opening via Server SCRAPER_PROXY_URL ---
+  app.get('/api/bookmarks/:id/proxy-open', async (req, res) => {
+    const sendProxyError = (statusCode: number, title: string, message: string, targetUrl?: string) => {
+      res.status(statusCode);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox allow-popups allow-popups-to-escape-sandbox"
+      );
+      res.send(renderProxyErrorHtml({ title, message, targetUrl }));
+    };
+
+    const existing = getBookmarkById(req.params.id);
+    if (!existing) {
+      sendProxyError(404, 'Закладка не найдена', 'Не удалось найти закладку с указанным идентификатором.');
+      return;
+    }
+
+    if (!existing.url || (!existing.url.startsWith('http://') && !existing.url.startsWith('https://'))) {
+      sendProxyError(
+        400,
+        'Прокси-открытие недоступно',
+        'Открытие через прокси поддерживается только для веб-ссылок HTTP/HTTPS.'
+      );
+      return;
+    }
+
+    const proxyInfo = getScraperProxyInfo();
+    if (!proxyInfo.configured) {
+      sendProxyError(
+        400,
+        'Прокси на сервере не настроен',
+        'Чтобы открывать недоступные локально ссылки через сервер, задайте SCRAPER_PROXY_URL в настройках окружения.',
+        existing.url
+      );
+      return;
+    }
+
+    try {
+      const result = await fetchProxiedBookmarkContent(
+        existing.url,
+        existing.title || existing.domain || existing.url
+      );
+      res.status(result.status);
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      if (result.kind === 'html') {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' https: http:; font-src data: https: http:; sandbox allow-popups allow-popups-to-escape-sandbox"
+        );
+      } else {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
+      res.send(result.body);
+    } catch (err) {
+      sendProxyError(
+        502,
+        'Не удалось загрузить страницу через прокси',
+        formatScrapeError(err),
+        existing.url
+      );
+    }
   });
 
   app.delete('/api/bookmarks/:id/snapshot', (req, res) => {

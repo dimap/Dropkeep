@@ -281,6 +281,15 @@ export function isSafeExternalHref(url: string): boolean {
   }
 }
 
+export function getWaybackMachineUrl(url: string): string | null {
+  if (!isSafeExternalHref(url)) return null;
+  return `https://web.archive.org/web/${url}`;
+}
+
+export function getProxyOpenUrl(bookmarkId: string): string {
+  return `/api/bookmarks/${encodeURIComponent(bookmarkId)}/proxy-open`;
+}
+
 const GITHUB_RESERVED = new Set([
   'about', 'account', 'apps', 'blog', 'codespaces', 'collections', 'contact',
   'copilot', 'customer-stories', 'discussions', 'enterprise', 'events', 'explore',

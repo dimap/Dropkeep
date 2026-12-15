@@ -1264,6 +1264,17 @@ export default function App() {
     );
   }, []);
 
+  const handleSetIdsSelected = useCallback((ids: string[], selected: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
+      return Array.from(next);
+    });
+  }, []);
+
   const handleSelectAll = useCallback(() => {
     setSelectedIds(bookmarks.map((b) => b.id));
   }, [bookmarks]);
@@ -1824,6 +1835,8 @@ export default function App() {
           cardButtons={preferences.cardButtons}
           showTypeBadge={preferences.showTypeBadge}
           scope={scope}
+          activeFilter={activeFilter}
+          scraperProxyConfigured={Boolean(stats.scraperProxy?.configured)}
           loading={loading || smartSearchLoading}
           activeBookmarkId={
             activeBookmark?.id || (activeFilter === 'github' ? selectedGitHubBookmark?.id || null : null)
@@ -1837,6 +1850,7 @@ export default function App() {
           onSelectBookmark={handleSelectBookmark}
           onEditBookmark={handleEditBookmark}
           onToggleSelectId={handleToggleSelectId}
+          onSetIdsSelected={handleSetIdsSelected}
           onSelectAll={handleSelectAll}
           onClearSelection={handleClearSelection}
           onToggleFavorite={handleToggleFavorite}
@@ -1867,6 +1881,7 @@ export default function App() {
           collections={collections}
           allTags={sortedTags}
           aiConfigured={aiConfigured}
+          scraperProxyConfigured={Boolean(stats.scraperProxy?.configured)}
           savingPdf={savingPdfId === activeBookmark.id}
           fallbackCoverStyle={preferences.fallbackCoverStyle}
           mode={inspectorMode}

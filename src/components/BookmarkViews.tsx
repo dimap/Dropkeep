@@ -11,6 +11,7 @@ import {
   FolderInput,
   Globe,
   Highlighter,
+  History,
   ListChecks,
   Loader2,
   Pencil,
@@ -34,13 +35,17 @@ import type {
   FallbackCoverStyle,
   GitHubRepoInfo,
   NavScope,
+  SmartFilter,
   TodoItem,
   ViewMode,
 } from '../types';
+import { groupDuplicateBookmarks } from '../utils/duplicates';
 import {
   formatBytes,
   formatShortDate,
   getBookmarkTypeMeta,
+  getProxyOpenUrl,
+  getWaybackMachineUrl,
   isSafeExternalHref,
   isYouTubeUrl,
   parseGitHubRepoKey,
@@ -52,6 +57,7 @@ import {
   TODO_PRIORITY_META,
 } from '../utils/notes';
 import { BookmarkCover } from './BookmarkCover';
+import { DuplicatesGroupView } from './DuplicatesGroupView';
 
 const INITIAL_VISIBLE_COUNT = 60;
 const VISIBLE_BATCH_STEP = 60;
@@ -113,6 +119,8 @@ interface BookmarkViewsProps {
   cardButtons: CardButtonId[];
   showTypeBadge: boolean;
   scope: NavScope;
+  activeFilter?: SmartFilter;
+  scraperProxyConfigured?: boolean;
   loading: boolean;
   activeBookmarkId: string | null;
   selectedIds: string[];
@@ -124,6 +132,7 @@ interface BookmarkViewsProps {
   onSelectBookmark: (bookmark: Bookmark) => void;
   onEditBookmark: (bookmark: Bookmark) => void;
   onToggleSelectId: (id: string) => void;
+  onSetIdsSelected?: (ids: string[], selected: boolean) => void;
   onSelectAll: () => void;
   onClearSelection: () => void;
   onToggleFavorite: (bookmark: Bookmark) => void;
@@ -162,6 +171,7 @@ interface BookmarkItemProps {
   isRefreshing: boolean;
   hasSelection: boolean;
   preferSelectOnClick?: boolean;
+  scraperProxyConfigured?: boolean;
   githubRepoInfo?: GitHubRepoInfo;
   onSelectBookmark: (bookmark: Bookmark) => void;
   onEditBookmark: (bookmark: Bookmark) => void;
@@ -199,6 +209,7 @@ const BookmarkItem = memo(function BookmarkItem({
   isRefreshing,
   hasSelection,
   preferSelectOnClick = false,
+  scraperProxyConfigured = false,
   githubRepoInfo,
   onSelectBookmark,
   onEditBookmark,
@@ -219,6 +230,9 @@ const BookmarkItem = memo(function BookmarkItem({
   const isYouTube = !isLocalItem && isYouTubeUrl(bm.url);
   const hasNoteImage = isNote && Boolean(bm.cover);
   const safeHref = !isLocalItem && isSafeExternalHref(bm.url);
+  const waybackUrl = !isLocalItem && bm.link_status === 'broken' ? getWaybackMachineUrl(bm.url) : null;
+  const showProxyOpen =
+    !isLocalItem && bm.link_status === 'local_blocked' && scraperProxyConfigured && safeHref;
   const canOpenDirectly =
     !preferSelectOnClick && !isLocalItem && !isYouTube && !isTrash && safeHref && clickAction !== 'inspector';
   const linkTarget = clickAction === 'same_tab' ? undefined : '_blank';
@@ -803,6 +817,22 @@ const BookmarkItem = memo(function BookmarkItem({
                   <Unlink className="w-3 h-3 shrink-0" />
                   <span>Сломана</span>
                 </span>
+                {waybackUrl && (
+                  <>
+                    {sep()}
+                    <a
+                      href={waybackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Открыть архивную копию в Wayback Machine"
+                      className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium whitespace-nowrap"
+                    >
+                      <History className="w-3 h-3 shrink-0" />
+                      <span>Wayback Machine</span>
+                    </a>
+                  </>
+                )}
               </>
             )}
             {!isLocalItem && bm.link_status === 'local_blocked' && (
@@ -815,6 +845,22 @@ const BookmarkItem = memo(function BookmarkItem({
                   <Globe className="w-3 h-3 shrink-0" />
                   <span>Извне</span>
                 </span>
+                {showProxyOpen && (
+                  <>
+                    {sep()}
+                    <a
+                      href={getProxyOpenUrl(bm.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Открыть страницу через прокси сервера"
+                      className="relative z-10 pointer-events-auto inline-flex items-center gap-1 text-[#0B72E7] dark:text-[#58A6FF] hover:underline font-medium whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span>Через прокси</span>
+                    </a>
+                  </>
+                )}
               </>
             )}
             {!isLocalItem && bm.link_status === 'local_only' && (
@@ -1288,22 +1334,52 @@ const BookmarkItem = memo(function BookmarkItem({
         )}
 
         {displayFields.info && !isLocalItem && bm.link_status === 'broken' && (
-          <span
-            title="Недоступна ни с сервера, ни извне"
-            className="relative z-10 pointer-events-none inline-flex items-center gap-1 text-[11.5px] font-medium text-[#DC2626] dark:text-[#F87171] shrink-0 whitespace-nowrap"
-          >
-            <Unlink className="w-3 h-3" />
-            <span className="hidden sm:inline">Сломана</span>
+          <span className="relative z-10 inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+            <span
+              title="Недоступна ни с сервера, ни извне"
+              className="pointer-events-none inline-flex items-center gap-1 text-[11.5px] font-medium text-[#DC2626] dark:text-[#F87171]"
+            >
+              <Unlink className="w-3 h-3" />
+              <span className="hidden sm:inline">Сломана</span>
+            </span>
+            {waybackUrl && (
+              <a
+                href={waybackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title="Открыть архивную копию в Wayback Machine"
+                className="pointer-events-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline"
+              >
+                <History className="w-3 h-3" />
+                <span className="hidden sm:inline">Wayback</span>
+              </a>
+            )}
           </span>
         )}
 
         {displayFields.info && !isLocalItem && bm.link_status === 'local_blocked' && (
-          <span
-            title="Недоступна с вашего сервера, но жива во внешнем сервисе"
-            className="relative z-10 pointer-events-none inline-flex items-center gap-1 text-[11.5px] font-medium text-[#B45309] dark:text-[#FBBF24] shrink-0 whitespace-nowrap"
-          >
-            <Globe className="w-3 h-3" />
-            <span className="hidden sm:inline">Извне</span>
+          <span className="relative z-10 inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+            <span
+              title="Недоступна с вашего сервера, но жива во внешнем сервисе"
+              className="pointer-events-none inline-flex items-center gap-1 text-[11.5px] font-medium text-[#B45309] dark:text-[#FBBF24]"
+            >
+              <Globe className="w-3 h-3" />
+              <span className="hidden sm:inline">Извне</span>
+            </span>
+            {showProxyOpen && (
+              <a
+                href={getProxyOpenUrl(bm.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title="Открыть страницу через прокси сервера"
+                className="pointer-events-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span className="hidden sm:inline">Прокси</span>
+              </a>
+            )}
           </span>
         )}
 
@@ -1519,6 +1595,8 @@ export const BookmarkViews = memo(function BookmarkViews({
   cardButtons,
   showTypeBadge,
   scope,
+  activeFilter = '',
+  scraperProxyConfigured = false,
   loading,
   activeBookmarkId,
   selectedIds,
@@ -1530,6 +1608,7 @@ export const BookmarkViews = memo(function BookmarkViews({
   onSelectBookmark,
   onEditBookmark,
   onToggleSelectId,
+  onSetIdsSelected,
   onSelectAll,
   onClearSelection,
   onToggleFavorite,
@@ -1559,10 +1638,24 @@ export const BookmarkViews = memo(function BookmarkViews({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
+  const collectionMap = useMemo(
+    () => new Map(collections.map((c) => [c.id, c.title])),
+    [collections]
+  );
+
+  const duplicateAnalysis = useMemo(() => {
+    if (activeFilter !== 'duplicates' || scope === 'trash') return null;
+    const result = groupDuplicateBookmarks(bookmarks, collectionMap);
+    return result.groups.length > 0 ? result : null;
+  }, [activeFilter, scope, bookmarks, collectionMap]);
+
+  const useGroupedDuplicates = Boolean(duplicateAnalysis);
+  const totalPaginatedCount = duplicateAnalysis ? duplicateAnalysis.groups.length : bookmarks.length;
+
   // Measure actual workspace width so left-to-right masonry adapts cleanly (even when inspector opens)
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (!el || viewMode !== 'masonry') return;
+    if (!el || viewMode !== 'masonry' || useGroupedDuplicates) return;
 
     const updateWidth = () => {
       const next = Math.round(el.clientWidth);
@@ -1578,35 +1671,31 @@ export const BookmarkViews = memo(function BookmarkViews({
     const ro = new ResizeObserver(updateWidth);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [viewMode, loading]);
+  }, [viewMode, loading, useGroupedDuplicates]);
 
   // Reset rendered window cleanly when dataset changes
   useEffect(() => {
     setVisibleCount(INITIAL_VISIBLE_COUNT);
-  }, [bookmarks, viewMode]);
+  }, [bookmarks, viewMode, activeFilter]);
 
   // Progressive infinite-scroll loading so huge libraries (1000+ bookmarks) stay instant
   useEffect(() => {
     const sentinel = loadMoreRef.current;
     const root = scrollContainerRef.current;
-    if (!sentinel || visibleCount >= bookmarks.length) return;
+    if (!sentinel || visibleCount >= totalPaginatedCount) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setVisibleCount((prev) => Math.min(bookmarks.length, prev + VISIBLE_BATCH_STEP));
+          setVisibleCount((prev) => Math.min(totalPaginatedCount, prev + VISIBLE_BATCH_STEP));
         }
       },
       { root, rootMargin: '400px 0px' }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [visibleCount, bookmarks.length]);
+  }, [visibleCount, totalPaginatedCount]);
 
-  const collectionMap = useMemo(
-    () => new Map(collections.map((c) => [c.id, c.title])),
-    [collections]
-  );
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const refreshingSet = useMemo(() => new Set(refreshingIds), [refreshingIds]);
   const hasSelection = selectedIds.length > 0;
@@ -1614,8 +1703,13 @@ export const BookmarkViews = memo(function BookmarkViews({
   const isBulkRefreshing = Boolean(bulkRefreshProgress);
 
   const visibleBookmarks = useMemo(
-    () => bookmarks.slice(0, visibleCount),
-    [bookmarks, visibleCount]
+    () => (useGroupedDuplicates ? [] : bookmarks.slice(0, visibleCount)),
+    [bookmarks, visibleCount, useGroupedDuplicates]
+  );
+
+  const visibleDuplicateGroups = useMemo(
+    () => (duplicateAnalysis ? duplicateAnalysis.groups.slice(0, visibleCount) : []),
+    [duplicateAnalysis, visibleCount]
   );
 
   const masonryColCount = useMemo(
@@ -1625,13 +1719,13 @@ export const BookmarkViews = memo(function BookmarkViews({
 
   // Distribute bookmarks left-to-right across masonry columns so sort order reads naturally row-by-row
   const masonryColumns = useMemo(() => {
-    if (viewMode !== 'masonry') return [];
+    if (viewMode !== 'masonry' || useGroupedDuplicates) return [];
     const cols = Array.from({ length: masonryColCount }, () => [] as Bookmark[]);
     visibleBookmarks.forEach((bm, idx) => {
       cols[idx % masonryColCount].push(bm);
     });
     return cols;
-  }, [viewMode, visibleBookmarks, masonryColCount]);
+  }, [viewMode, visibleBookmarks, masonryColCount, useGroupedDuplicates]);
 
   const handleCopyLink = useCallback((bm: Bookmark) => {
     const payload =
@@ -1646,6 +1740,20 @@ export const BookmarkViews = memo(function BookmarkViews({
     setCopiedId(bm.id);
     setTimeout(() => setCopiedId((curr) => (curr === bm.id ? null : curr)), 1500);
   }, []);
+
+  const handleFallbackSetIdsSelected = useCallback(
+    (ids: string[], selected: boolean) => {
+      if (onSetIdsSelected) {
+        onSetIdsSelected(ids, selected);
+        return;
+      }
+      for (const id of ids) {
+        const already = selectedSet.has(id);
+        if (selected !== already) onToggleSelectId(id);
+      }
+    },
+    [onSetIdsSelected, onToggleSelectId, selectedSet]
+  );
 
   if (loading) {
     return (
@@ -1667,7 +1775,7 @@ export const BookmarkViews = memo(function BookmarkViews({
     );
   }
 
-  const remainingCount = bookmarks.length - visibleBookmarks.length;
+  const remainingCount = totalPaginatedCount - (useGroupedDuplicates ? visibleDuplicateGroups.length : visibleBookmarks.length);
 
   return (
     <div ref={scrollContainerRef} className="relative z-0 flex-1 overflow-y-auto">
@@ -1929,7 +2037,67 @@ export const BookmarkViews = memo(function BookmarkViews({
         </div>
       ) : (
         <div className="p-4 lg:p-6">
-          {viewMode === 'masonry' ? (
+          {useGroupedDuplicates && duplicateAnalysis ? (
+            <div className="space-y-6">
+              <DuplicatesGroupView
+                groups={visibleDuplicateGroups}
+                selectedSet={selectedSet}
+                activeBookmarkId={activeBookmarkId}
+                scraperProxyConfigured={scraperProxyConfigured}
+                onSelectBookmark={onSelectBookmark}
+                onEditBookmark={onEditBookmark}
+                onToggleSelectId={onToggleSelectId}
+                onSetIdsSelected={handleFallbackSetIdsSelected}
+                onOpenPdf={onOpenPdf}
+                onTrashBookmark={onTrashBookmark}
+                onClickTag={onClickTag}
+              />
+
+              {remainingCount === 0 && duplicateAnalysis.singles.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[#ECEEF2] dark:border-[#2B2D32]">
+                  <div className="text-[12px] font-medium text-[#7A828F] dark:text-[#8E96A4]">
+                    Единичные совпадения по фильтру ({duplicateAnalysis.singles.length})
+                  </div>
+                  <div className="divide-y divide-[#ECEEF2] dark:divide-[#2B2D32]">
+                    {duplicateAnalysis.singles.map((bm) => (
+                      <BookmarkItem
+                        key={bm.id}
+                        bm={bm}
+                        viewMode="list"
+                        displayFields={displayFields}
+                        fallbackCoverStyle={fallbackCoverStyle}
+                        clickAction={clickAction}
+                        cardButtons={cardButtons}
+                        showTypeBadge={showTypeBadge}
+                        collectionTitle={bm.collection_id ? collectionMap.get(bm.collection_id) ?? null : null}
+                        isTrash={isTrash}
+                        isSelected={selectedSet.has(bm.id)}
+                        isActive={activeBookmarkId === bm.id}
+                        isCopied={copiedId === bm.id}
+                        isSavingPdf={savingPdfId === bm.id}
+                        isRefreshing={refreshingSet.has(bm.id)}
+                        hasSelection={hasSelection}
+                        preferSelectOnClick={preferSelectOnClick}
+                        scraperProxyConfigured={scraperProxyConfigured}
+                        onSelectBookmark={onSelectBookmark}
+                        onEditBookmark={onEditBookmark}
+                        onToggleSelectId={onToggleSelectId}
+                        onCopyLink={handleCopyLink}
+                        onToggleFavorite={onToggleFavorite}
+                        onUpdateTodoItems={onUpdateTodoItems}
+                        onOpenPdf={onOpenPdf}
+                        onSaveOfflinePdf={onSaveOfflinePdf}
+                        onTrashBookmark={onTrashBookmark}
+                        onRestoreBookmark={onRestoreBookmark}
+                        onDeletePermanent={onDeletePermanent}
+                        onClickTag={onClickTag}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : viewMode === 'masonry' ? (
             <div className={`flex items-start gap-4 ${columnCount === 1 ? 'max-w-[740px]' : ''}`}>
               {masonryColumns.map((colItems, colIdx) => (
                 <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-4">
@@ -1954,6 +2122,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                       isRefreshing={refreshingSet.has(bm.id)}
                       hasSelection={hasSelection}
                       preferSelectOnClick={preferSelectOnClick}
+                      scraperProxyConfigured={scraperProxyConfigured}
                       githubRepoInfo={repoKey && githubRepoByKey ? githubRepoByKey[repoKey] : undefined}
                       onSelectBookmark={onSelectBookmark}
                       onEditBookmark={onEditBookmark}
@@ -2004,6 +2173,7 @@ export const BookmarkViews = memo(function BookmarkViews({
                   isRefreshing={refreshingSet.has(bm.id)}
                   hasSelection={hasSelection}
                   preferSelectOnClick={preferSelectOnClick}
+                  scraperProxyConfigured={scraperProxyConfigured}
                   githubRepoInfo={repoKey && githubRepoByKey ? githubRepoByKey[repoKey] : undefined}
                   onSelectBookmark={onSelectBookmark}
                   onEditBookmark={onEditBookmark}
@@ -2028,7 +2198,9 @@ export const BookmarkViews = memo(function BookmarkViews({
               <button
                 type="button"
                 onClick={() =>
-                  setVisibleCount((prev) => Math.min(bookmarks.length, prev + VISIBLE_BATCH_STEP))
+                  setVisibleCount((prev) =>
+                    Math.min(totalPaginatedCount, prev + VISIBLE_BATCH_STEP)
+                  )
                 }
                 className="h-9 px-4 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12.5px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:text-[#181A1F] dark:hover:text-white transition-colors"
               >

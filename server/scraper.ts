@@ -476,8 +476,58 @@ async function safeFetchPageWithRedirects(
   throw new Error('Превышено максимальное число перенаправлений');
 }
 
-export async function fetchRawHtmlSafe(rawUrl: string): Promise<FetchedPage> {
-  return safeFetchPageWithRedirects(rawUrl, { maxBytes: MAX_ARCHIVE_HTML_BYTES });
+export async function fetchRawHtmlSafe(
+  rawUrl: string,
+  options?: { forceProxy?: boolean }
+): Promise<FetchedPage> {
+  return safeFetchPageWithRedirects(rawUrl, {
+    maxBytes: MAX_ARCHIVE_HTML_BYTES,
+    forceProxy: options?.forceProxy,
+  });
+}
+
+export async function fetchProxiedDocumentSafe(
+  rawUrl: string,
+  maxBytes = 15 * 1024 * 1024
+): Promise<{
+  status: number;
+  contentType: string;
+  headers: Record<string, string>;
+  finalUrl: URL;
+  buffer: Buffer;
+}> {
+  const proxy = getParsedProxyConfig();
+  if (!proxy) {
+    throw new Error('Прокси SCRAPER_PROXY_URL не настроен на сервере');
+  }
+
+  let currentUrl = await assertSafeFetchUrl(rawUrl);
+
+  for (let i = 0; i <= MAX_REDIRECTS; i++) {
+    const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+    const res = await requestNodeSingleHop(currentUrl, {
+      agent,
+      maxBytes,
+      timeoutMs: FETCH_TIMEOUT_MS + 4500,
+      allowAnyContentType: true,
+    });
+
+    if (res.status >= 300 && res.status < 400 && res.headers['location']) {
+      const nextUrl = new URL(res.headers['location'], currentUrl);
+      currentUrl = await assertSafeFetchUrl(nextUrl.toString());
+      continue;
+    }
+
+    return {
+      status: res.status,
+      contentType: res.headers['content-type'] || '',
+      headers: res.headers,
+      finalUrl: currentUrl,
+      buffer: res.buffer,
+    };
+  }
+
+  throw new Error('Превышено максимальное число перенаправлений');
 }
 
 /**
@@ -488,7 +538,7 @@ export async function fetchBinarySafe(
   rawUrl: string,
   maxBytes: number,
   timeoutMs = 7000,
-  options?: { referer?: string; accept?: string }
+  options?: { referer?: string; accept?: string; forceProxy?: boolean }
 ): Promise<{ buffer: Buffer; contentType: string; finalUrl: URL } | null> {
   try {
     const proxy = getParsedProxyConfig();
@@ -508,7 +558,7 @@ export async function fetchBinarySafe(
         extraHeaders.Referer = options.referer;
       }
 
-      if (proxy && proxy.mode === 'always') {
+      if (proxy && (proxy.mode === 'always' || options?.forceProxy)) {
         const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
         res = await requestNodeSingleHop(currentUrl, {
           agent,
@@ -572,7 +622,7 @@ export async function fetchTextAssetSafe(
   rawUrl: string,
   maxBytes: number,
   timeoutMs = 7000,
-  options?: { referer?: string; accept?: string }
+  options?: { referer?: string; accept?: string; forceProxy?: boolean }
 ): Promise<{ text: string; contentType: string; finalUrl: URL } | null> {
   try {
     const proxy = getParsedProxyConfig();
@@ -590,7 +640,7 @@ export async function fetchTextAssetSafe(
         extraHeaders.Referer = options.referer;
       }
 
-      if (proxy && proxy.mode === 'always') {
+      if (proxy && (proxy.mode === 'always' || options?.forceProxy)) {
         const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
         res = await requestNodeSingleHop(currentUrl, {
           agent,
