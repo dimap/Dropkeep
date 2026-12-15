@@ -225,6 +225,27 @@ if (!prereleaseBackfillDone) {
   backfillTx();
 }
 
+// One-time ETag reset for repos that currently hold any release with an empty body,
+// allowing the next sync to re-fetch and re-parse full changelogs cleanly.
+const emptyBodyBackfillDone = db
+  .prepare("SELECT value FROM settings WHERE key = 'github_recheck_empty_bodies_v1'")
+  .get() as { value: string } | undefined;
+if (!emptyBodyBackfillDone) {
+  const recheckTx = db.transaction(() => {
+    db.prepare(
+      `UPDATE github_repos
+       SET etag = ''
+       WHERE repo_key IN (
+         SELECT DISTINCT repo_key FROM github_releases WHERE TRIM(body) = ''
+       )`
+    ).run();
+    db.prepare(
+      "INSERT INTO settings (key, value) VALUES ('github_recheck_empty_bodies_v1', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
+    ).run();
+  });
+  recheckTx();
+}
+
 const VALID_LINK_STATUSES: LinkOverallStatus[] = ['', 'ok', 'local_blocked', 'local_only', 'broken'];
 
 function sanitizeLinkStatus(raw: unknown): LinkOverallStatus {
@@ -1840,7 +1861,7 @@ export function upsertGitHubReleases(
   const nowIso = new Date(now).toISOString();
 
   const findExisting = db.prepare(
-    'SELECT id FROM github_releases WHERE repo_key = ? AND external_id = ?'
+    'SELECT id, body FROM github_releases WHERE repo_key = ? AND external_id = ?'
   );
   const insertStmt = db.prepare(
     `INSERT INTO github_releases
@@ -1863,12 +1884,15 @@ export function upsertGitHubReleases(
   let insertedUnread = 0;
   const tx = db.transaction(() => {
     sorted.forEach((rel, idx) => {
-      const existing = findExisting.get(parsed.repoKey, rel.externalId) as { id: string } | undefined;
+      const existing = findExisting.get(parsed.repoKey, rel.externalId) as
+        | { id: string; body: string }
+        | undefined;
       if (existing) {
+        const nextBody = rel.body.trim() ? rel.body : existing.body;
         updateStmt.run(
           rel.tagName,
           rel.title,
-          rel.body,
+          nextBody,
           rel.url,
           rel.author,
           rel.isPrerelease ? 1 : 0,

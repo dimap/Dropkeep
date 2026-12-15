@@ -365,3 +365,18 @@ export interface GitHubRepoDetailsData {
   syncStatus: GitHubSyncStatus;
 }
 
+export interface TelegramBotStatus {
+  configured: boolean;
+  enabled: boolean;
+  running: boolean;
+  source: 'env' | 'db' | 'none';
+  maskedToken: string;
+  botUsername: string;
+  botName: string;
+  allowedUsers: string[];
+  envAllowedUsers: string[];
+  pairingCode: string;
+  pairingExpiresAt: string | null;
+  lastError: string;
+  lastPollAt: string | null;
+}

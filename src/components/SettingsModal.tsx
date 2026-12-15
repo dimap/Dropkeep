@@ -23,6 +23,7 @@ import {
   Plus,
   Puzzle,
   Rows3,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
@@ -44,6 +45,7 @@ import type {
   CardButtonId,
   FallbackCoverStyle,
   SmartStats,
+  TelegramBotStatus,
   ViewMode,
 } from '../types';
 import { formatBytes } from '../utils/icons';
@@ -291,6 +293,17 @@ export function SettingsModal({
   const [aiTestMsg, setAiTestMsg] = useState('');
   const [aiTestError, setAiTestError] = useState('');
 
+  // Telegram Bot state (Tools tab)
+  const [tgStatus, setTgStatus] = useState<TelegramBotStatus | null>(null);
+  const [tgTokenInput, setTgTokenInput] = useState('');
+  const [tgUserIdInput, setTgUserIdInput] = useState('');
+  const [tgSaving, setTgSaving] = useState(false);
+  const [tgTesting, setTgTesting] = useState(false);
+  const [tgPairingLoading, setTgPairingLoading] = useState(false);
+  const [tgMessage, setTgMessage] = useState('');
+  const [tgError, setTgError] = useState('');
+  const [copiedPairCmd, setCopiedPairCmd] = useState(false);
+
   const [newPassword, setNewPassword] = useState('');
   const [secMessage, setSecMessage] = useState('');
   const [secError, setSecError] = useState('');
@@ -322,6 +335,22 @@ export function SettingsModal({
         setAiStatus({ configured: false, endpointHost: '', model: '', hasApiKey: false });
       });
   }, []);
+
+  useEffect(() => {
+    if (tab !== 'tools') return;
+    let active = true;
+    api
+      .getTelegramStatus()
+      .then((res) => {
+        if (active) setTgStatus(res);
+      })
+      .catch(() => {
+        // ignore if unavailable (e.g. token-restricted)
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   useEffect(() => {
     if (tab !== 'security') return;
@@ -369,6 +398,129 @@ export function SettingsModal({
       setAiTestError(err instanceof Error ? err.message : 'Ошибка проверки подключения');
     } finally {
       setAiTesting(false);
+    }
+  };
+
+  const handleSaveTelegramToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = tgTokenInput.trim();
+    if (!token) return;
+    setTgSaving(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const updated = await api.saveTelegramConfig({ token, enabled: true });
+      setTgStatus(updated);
+      setTgTokenInput('');
+      setTgMessage(
+        updated.botUsername
+          ? `Бот @${updated.botUsername} подключён и запущен.`
+          : 'Токен сохранён, бот запущен.'
+      );
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Не удалось подключить бота');
+    } finally {
+      setTgSaving(false);
+    }
+  };
+
+  const handleToggleTelegramEnabled = async () => {
+    if (!tgStatus) return;
+    setTgSaving(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const updated = await api.saveTelegramConfig({ enabled: !tgStatus.enabled });
+      setTgStatus(updated);
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Не удалось изменить состояние бота');
+    } finally {
+      setTgSaving(false);
+    }
+  };
+
+  const handleClearTelegramToken = async () => {
+    setTgSaving(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const updated = await api.saveTelegramConfig({ clearToken: true });
+      setTgStatus(updated);
+      setTgMessage('Токен Telegram-бота удалён.');
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Не удалось удалить токен');
+    } finally {
+      setTgSaving(false);
+    }
+  };
+
+  const handleTestTelegram = async () => {
+    setTgTesting(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const res = await api.testTelegramBot();
+      const fresh = await api.getTelegramStatus();
+      setTgStatus(fresh);
+      setTgMessage(`Подключение успешно: @${res.username || res.name}`);
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Ошибка проверки Telegram-бота');
+    } finally {
+      setTgTesting(false);
+    }
+  };
+
+  const handleGenerateTelegramPairing = async () => {
+    setTgPairingLoading(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const res = await api.createTelegramPairingCode();
+      setTgStatus((prev) =>
+        prev ? { ...prev, pairingCode: res.code, pairingExpiresAt: res.expiresAt } : prev
+      );
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Не удалось создать код привязки');
+    } finally {
+      setTgPairingLoading(false);
+    }
+  };
+
+  const handleAddTelegramUserId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = tgUserIdInput.trim();
+    if (!/^-?\d{4,20}$/.test(clean) || !tgStatus) {
+      setTgError('Введите числовой Telegram ID (например 123456789)');
+      return;
+    }
+    setTgSaving(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const next = Array.from(new Set([...tgStatus.allowedUsers, clean]));
+      const updated = await api.saveTelegramConfig({ allowedUsers: next });
+      setTgStatus(updated);
+      setTgUserIdInput('');
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Не удалось добавить Telegram ID');
+    } finally {
+      setTgSaving(false);
+    }
+  };
+
+  const handleRemoveTelegramUserId = async (id: string) => {
+    if (!tgStatus) return;
+    setTgSaving(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      const next = tgStatus.allowedUsers.filter((item) => item !== id);
+      const updated = await api.saveTelegramConfig({ allowedUsers: next });
+      setTgStatus(updated);
+    } catch (err) {
+      setTgError(err instanceof Error ? err.message : 'Не удалось удалить Telegram ID');
+    } finally {
+      setTgSaving(false);
     }
   };
 
@@ -1443,6 +1595,265 @@ export function SettingsModal({
                     Введите корректный адрес, начинающийся с http:// или https://
                   </div>
                 )}
+              </section>
+
+              <hr className="border-[#ECEEF2] dark:border-[#30333A]" />
+
+              {/* Telegram Bot Integration */}
+              <section className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-[13.5px] font-semibold text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-2">
+                      <Send className="w-4 h-4 text-[#0B72E7] shrink-0" />
+                      <span>Telegram-бот</span>
+                      {tgStatus?.running && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          Активен
+                        </span>
+                      )}
+                    </h3>
+                    <p className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] mt-1 leading-relaxed">
+                      Сохраняйте ссылки и заметки прямо из Telegram и просматривайте свои закладки,
+                      коллекции и теги без открытия браузера.
+                    </p>
+                  </div>
+
+                  {tgStatus?.configured && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleTestTelegram}
+                        disabled={tgTesting || tgSaving}
+                        className="h-8 px-2.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5] inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {tgTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Проверить</span>
+                      </button>
+                      {tgStatus.source === 'db' && (
+                        <button
+                          type="button"
+                          onClick={handleToggleTelegramEnabled}
+                          disabled={tgSaving}
+                          className="h-8 px-2.5 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium text-[#5F6672] dark:text-[#C4C9D4] hover:text-[#181A1F] dark:hover:text-white disabled:opacity-50"
+                        >
+                          {tgStatus.enabled ? 'Пауза' : 'Включить'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {tgStatus?.configured ? (
+                  <div className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-medium text-[#181A1F] dark:text-[#F1F3F5] flex items-center gap-2 flex-wrap">
+                          <span>
+                            {tgStatus.botUsername ? (
+                              <a
+                                href={`https://t.me/${encodeURIComponent(tgStatus.botUsername)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#0B72E7] dark:text-[#58A6FF] hover:underline"
+                              >
+                                @{tgStatus.botUsername}
+                              </a>
+                            ) : (
+                              'Бот настроен'
+                            )}
+                          </span>
+                          <code className="px-1.5 py-0.5 rounded bg-white dark:bg-[#1E2025] border border-[#E2E5EB] dark:border-[#3A3D46] text-[11px] font-mono text-[#5F6672] dark:text-[#A1A7B3]">
+                            {tgStatus.maskedToken}
+                          </code>
+                          {tgStatus.source === 'env' && (
+                            <span className="text-[11px] text-[#7A828F]">(из .env)</span>
+                          )}
+                        </div>
+                        <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4]">
+                          {tgStatus.running
+                            ? 'Long polling работает · внешние порты не требуются'
+                            : tgStatus.enabled
+                              ? 'Остановлен'
+                              : 'На паузе'}
+                        </div>
+                      </div>
+
+                      {tgStatus.source === 'db' && (
+                        <button
+                          type="button"
+                          onClick={handleClearTelegramToken}
+                          disabled={tgSaving}
+                          className="text-[12px] font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+                        >
+                          Отключить
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Authorized Telegram Users & One-Time Pairing */}
+                    <div className="pt-2.5 border-t border-[#E6E8EC] dark:border-[#34373E] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[12px] font-medium text-[#181A1F] dark:text-[#F1F3F5]">
+                          Доступ по Telegram ID
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleGenerateTelegramPairing}
+                          disabled={tgPairingLoading}
+                          className="h-7 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-55 text-white text-[11.5px] font-medium inline-flex items-center gap-1.5"
+                        >
+                          {tgPairingLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+                          <span>Привязать кодом</span>
+                        </button>
+                      </div>
+
+                      {tgStatus.pairingCode && (
+                        <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-900 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                          <div className="text-blue-900 dark:text-blue-200">
+                            Отправьте боту:{' '}
+                            <code className="px-1.5 py-0.5 rounded bg-white dark:bg-[#1A2233] font-mono font-semibold">
+                              /pair {tgStatus.pairingCode}
+                            </code>{' '}
+                            <span className="text-[11px] opacity-80">(действует 10 мин.)</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard
+                                ?.writeText(`/pair ${tgStatus.pairingCode}`)
+                                .catch(() => {});
+                              setCopiedPairCmd(true);
+                              setTimeout(() => setCopiedPairCmd(false), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B72E7] dark:text-[#58A6FF] hover:underline"
+                          >
+                            {copiedPairCmd ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedPairCmd ? 'Скопировано' : 'Копировать'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {(tgStatus.allowedUsers.length > 0 || tgStatus.envAllowedUsers.length > 0) ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {tgStatus.envAllowedUsers.map((id) => (
+                            <span
+                              key={`env-${id}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] text-[11.5px] font-mono text-[#5F6672] dark:text-[#A1A7B3]"
+                            >
+                              <span>{id}</span>
+                              <span className="text-[10px] opacity-70">env</span>
+                            </span>
+                          ))}
+                          {tgStatus.allowedUsers.map((id) => (
+                            <span
+                              key={id}
+                              className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] text-[11.5px] font-mono text-[#181A1F] dark:text-[#F1F3F5]"
+                            >
+                              <span>{id}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTelegramUserId(id)}
+                                disabled={tgSaving}
+                                title="Удалить доступ"
+                                className="p-0.5 rounded text-[#8B929E] hover:text-red-500"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11.5px] text-[#B45309] dark:text-[#FBBF24]">
+                          Список пуст — бот никому не отвечает, пока вы не привяжете свой Telegram ID или код.
+                        </p>
+                      )}
+
+                      <form onSubmit={handleAddTelegramUserId} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={tgUserIdInput}
+                          onChange={(e) => setTgUserIdInput(e.target.value)}
+                          placeholder="Добавить числовой Telegram ID вручную"
+                          className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-[12px] font-mono bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={tgSaving || !tgUserIdInput.trim()}
+                          className="h-8 px-3 rounded-lg border border-[#D4DCE6] dark:border-[#3A3D46] hover:border-[#0B72E7] text-[12px] font-medium inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Добавить</span>
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSaveTelegramToken}
+                    className="p-3.5 rounded-xl bg-[#F6F7F9] dark:bg-[#272A30] border border-[#E6E8EC] dark:border-[#34373E] space-y-2.5"
+                  >
+                    <div className="text-[12px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
+                      Создайте бота через{' '}
+                      <a
+                        href="https://t.me/BotFather"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#0B72E7] dark:text-[#58A6FF] font-medium hover:underline"
+                      >
+                        @BotFather
+                      </a>{' '}
+                      командой <code className="font-mono">/newbot</code> и вставьте токен ниже:
+                    </div>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        type="password"
+                        value={tgTokenInput}
+                        onChange={(e) => setTgTokenInput(e.target.value)}
+                        placeholder="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
+                        className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[12.5px] font-mono bg-white dark:bg-[#1E2025] border border-[#DCE0E6] dark:border-[#3A3D46] focus:border-[#0B72E7] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={tgSaving || !tgTokenInput.trim()}
+                        className="h-9 px-3.5 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-55 text-white text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        {tgSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Подключить</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {tgStatus?.lastError && (
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 text-[12px] text-amber-800 dark:text-amber-300">
+                    {tgStatus.lastError}
+                  </div>
+                )}
+                {tgMessage && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-[12px] text-emerald-700 dark:text-emerald-300">
+                    {tgMessage}
+                  </div>
+                )}
+                {tgError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-[12px] text-red-700 dark:text-red-300">
+                    {tgError}
+                  </div>
+                )}
+
+                <div className="text-[11.5px] text-[#7A828F] dark:text-[#8E96A4] leading-relaxed">
+                  Команды: <code className="font-mono">/list</code> (последние),{' '}
+                  <code className="font-mono">/fav</code> (избранное),{' '}
+                  <code className="font-mono">/search</code> (поиск),{' '}
+                  <code className="font-mono">/collections</code> (папки),{' '}
+                  <code className="font-mono">/tags</code> (теги),{' '}
+                  <code className="font-mono">/note</code> (заметка) или просто отправьте любую ссылку с{' '}
+                  <code className="font-mono">#тегами</code>.
+                </div>
               </section>
 
               <hr className="border-[#ECEEF2] dark:border-[#30333A]" />

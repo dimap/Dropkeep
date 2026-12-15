@@ -14,8 +14,8 @@ try {
   // ignore where unavailable
 }
 
-const FETCH_TIMEOUT_MS = 10_000;
-const MAX_FEED_BYTES = 1_800_000;
+const FETCH_TIMEOUT_MS = 20_000;
+const MAX_FEED_BYTES = 8_000_000;
 const MAX_REDIRECTS = 4;
 
 const GITHUB_HOSTS = new Set(['github.com', 'www.github.com']);
@@ -189,6 +189,7 @@ function requestNodeText(
   return new Promise((resolve, reject) => {
     const isHttps = targetUrl.protocol === 'https:';
     const mod = isHttps ? https : http;
+    let settled = false;
     const req = mod.request(
       {
         protocol: targetUrl.protocol,
@@ -215,7 +216,10 @@ function requestNodeText(
 
         if ((status >= 300 && status < 400) || status === 304 || status === 204) {
           res.resume();
-          resolve({ status, headers, body: '' });
+          if (!settled) {
+            settled = true;
+            resolve({ status, headers, body: '' });
+          }
           return;
         }
 
@@ -231,25 +235,62 @@ function requestNodeText(
 
         const chunks: Buffer[] = [];
         let total = 0;
-        let settled = false;
+        let truncatedAtLimit = false;
+
         const finish = () => {
           if (settled) return;
           settled = true;
           resolve({ status, headers, body: Buffer.concat(chunks).toString('utf8') });
         };
 
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          if (stream !== res && typeof (stream as zlib.Gunzip).destroy === 'function') {
+            (stream as zlib.Gunzip).destroy();
+          }
+          res.destroy();
+          reject(err);
+        };
+
         stream.on('data', (chunk: Buffer) => {
+          if (settled) return;
           total += chunk.byteLength;
           if (total > options.maxBytes) {
+            truncatedAtLimit = true;
             chunks.push(chunk.subarray(0, Math.max(0, chunk.byteLength - (total - options.maxBytes))));
+            if (stream !== res && typeof (stream as zlib.Gunzip).destroy === 'function') {
+              (stream as zlib.Gunzip).destroy();
+            }
             res.destroy();
             finish();
             return;
           }
           chunks.push(chunk);
         });
-        stream.on('end', finish);
-        stream.on('error', () => finish());
+
+        stream.on('end', () => {
+          if (settled) return;
+          if (!truncatedAtLimit && res.complete === false) {
+            fail(new Error('Неполный ответ от GitHub'));
+            return;
+          }
+          finish();
+        });
+
+        res.on('aborted', () => {
+          if (!truncatedAtLimit) {
+            fail(new Error('Соединение с GitHub прервано'));
+          }
+        });
+        res.on('error', (err) => fail(err));
+        if (stream !== res) {
+          stream.on('error', (err) => {
+            if (!truncatedAtLimit) {
+              fail(err instanceof Error ? err : new Error('Ошибка распаковки ответа GitHub'));
+            }
+          });
+        }
       }
     );
 
@@ -258,7 +299,11 @@ function requestNodeText(
       err.name = 'TimeoutError';
       req.destroy(err);
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
     req.end();
   });
 }
@@ -344,6 +389,8 @@ async function fetchGitHubTextSafe(
   throw new Error('Превышено число перенаправлений GitHub');
 }
 
+const LINE_BREAK_MARKER = '\uE000';
+
 /**
  * Converts HTML release notes (from Atom feed) cleanly to plain, well-formatted lines
  * without storing or rendering raw HTML.
@@ -357,40 +404,63 @@ export function htmlChangelogToText(rawHtml: string): string {
 
   root.find('script, style, iframe, object, embed, svg').remove();
 
-  // Preserve clear line breaks & list structure before extracting plain text
-  root.find('br').replaceWith('\n');
-  root.find('h1, h2, h3, h4, h5, h6').each((_, el) => {
-    const heading = $(el).text().replace(/\s+/g, ' ').trim();
-    if (heading) {
-      $(el).replaceWith(`\n${heading}\n`);
-    } else {
-      $(el).remove();
-    }
-  });
-  root.find('li').each((_, el) => {
-    const itemText = $(el).text().replace(/[ \t]+/g, ' ').replace(/\n+/g, ' ').trim();
-    if (itemText) {
-      $(el).replaceWith(`\n• ${itemText}`);
-    } else {
-      $(el).remove();
-    }
-  });
-  root.find('p, div, blockquote, tr').each((_, el) => {
-    const inner = $(el).text();
-    if (inner && !inner.endsWith('\n')) {
-      $(el).append('\n');
-    }
-  });
+  // Preserve code blocks before transforming surrounding elements
   root.find('pre').each((_, el) => {
     const code = $(el).text().replace(/\r\n/g, '\n').trim();
     if (code) {
-      $(el).replaceWith(`\n${code}\n`);
+      $(el).replaceWith(`${LINE_BREAK_MARKER}${code.replace(/\n/g, LINE_BREAK_MARKER)}${LINE_BREAK_MARKER}`);
+    } else {
+      $(el).remove();
+    }
+  });
+
+  // Preserve clear line breaks & list structure before extracting plain text
+  root.find('br, hr').replaceWith(LINE_BREAK_MARKER);
+  root.find('h1, h2, h3, h4, h5, h6, summary, dt, dd, caption').each((_, el) => {
+    const heading = $(el).text().replace(/\s+/g, ' ').trim();
+    if (heading) {
+      $(el).replaceWith(`${LINE_BREAK_MARKER}${heading}${LINE_BREAK_MARKER}`);
+    } else {
+      $(el).remove();
+    }
+  });
+
+  // Process nested lists from innermost to outermost so nested items keep separate lines and indentation
+  const listItems = root.find('li').get().reverse();
+  for (const el of listItems) {
+    const segments = $(el)
+      .text()
+      .split(LINE_BREAK_MARKER)
+      .map((seg) => {
+        const noEdgeBreaks = seg.replace(/^[\r\n]+|[\r\n]+$/g, '');
+        if (/^ *• /.test(noEdgeBreaks)) {
+          return `  ${noEdgeBreaks}`;
+        }
+        return noEdgeBreaks.replace(/\s+/g, ' ').trim();
+      })
+      .filter(Boolean);
+
+    if (segments.length === 0) {
+      $(el).remove();
+      continue;
+    }
+
+    const first = /^ *• /.test(segments[0]) ? segments[0] : `• ${segments[0]}`;
+    const formatted = [first, ...segments.slice(1)].join(LINE_BREAK_MARKER);
+    $(el).replaceWith(`${LINE_BREAK_MARKER}${formatted}${LINE_BREAK_MARKER}`);
+  }
+
+  root.find('p, div, blockquote, tr').each((_, el) => {
+    const inner = $(el).text();
+    if (inner && !inner.endsWith('\n') && !inner.endsWith(LINE_BREAK_MARKER)) {
+      $(el).append(LINE_BREAK_MARKER);
     }
   });
 
   const text = root
     .text()
     .replace(/\r\n/g, '\n')
+    .replaceAll(LINE_BREAK_MARKER, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -398,16 +468,71 @@ export function htmlChangelogToText(rawHtml: string): string {
   return text.slice(0, 12_000);
 }
 
+const KNOWN_HTML_TAG_REGEX =
+  /<\/?(?:p|div|span|br|hr|ul|ol|li|h[1-6]|a|img|b|strong|i|em|u|s|del|code|pre|blockquote|table|thead|tbody|tr|th|td|details|summary|dl|dt|dd|sup|sub|kbd|mark|picture|source)\b[^>]*>/i;
+
+function decodeBasicHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+function stripKnownHtmlTagsFromMarkdown(segment: string): string {
+  if (!KNOWN_HTML_TAG_REGEX.test(segment)) return segment;
+  let out = segment;
+  out = out.replace(/<br\s*\/?>/gi, '\n');
+  out = out.replace(/<hr\s*\/?>/gi, '\n');
+  out = out.replace(
+    /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
+    (_m, href: string, inner: string) => {
+      const label = inner.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+      const url = href.trim();
+      if (!label || label === url || label.startsWith('http')) return url;
+      return `${label} (${url})`;
+    }
+  );
+  out = out.replace(
+    /<img\b[^>]*alt=["']([^"']+)["'][^>]*>/gi,
+    (_m, alt: string) => alt.trim()
+  );
+  out = out.replace(/<li\b[^>]*>/gi, '\n• ');
+  out = out.replace(/<\/li>/gi, '\n');
+  out = out.replace(
+    /<\/?(?:p|div|h[1-6]|ul|ol|blockquote|table|thead|tbody|tr|details|summary|pre|dl|dt|dd|caption)\b[^>]*>/gi,
+    '\n'
+  );
+  out = out.replace(
+    /<\/?(?:span|b|strong|i|em|u|s|del|code|th|td|sup|sub|kbd|mark|picture|source|img|a)\b[^>]*>/gi,
+    ''
+  );
+  return decodeBasicHtmlEntities(out);
+}
+
 /**
  * Normalizes Markdown release body from GitHub REST API into clean, line-preserved text.
  */
 export function markdownChangelogToText(rawMd: string): string {
   const withoutComments = (rawMd || '').replace(/<!--[\s\S]*?-->/g, '');
-  // Strip any inline HTML tags cleanly via cheerio if present
-  const hasHtmlTags = /<[a-z][\s\S]*?>/i.test(withoutComments);
-  const baseText = hasHtmlTags ? htmlChangelogToText(withoutComments) : withoutComments;
+  if (!withoutComments.trim()) return '';
 
-  const lines = baseText
+  // Protect fenced code blocks and inline code spans so placeholders like <crate> or <svg> stay verbatim
+  const codeTokens: string[] = [];
+  const withPlaceholders = withoutComments.replace(
+    /```[\s\S]*?```|`[^`\n]+`/g,
+    (match) => {
+      const token = `\uE001CODE_${codeTokens.length}\uE001`;
+      codeTokens.push(match);
+      return token;
+    }
+  );
+
+  const htmlNormalized = stripKnownHtmlTagsFromMarkdown(withPlaceholders);
+
+  const lines = htmlNormalized
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line) => {
@@ -421,13 +546,22 @@ export function markdownChangelogToText(rawMd: string): string {
         if (!cleanLabel || cleanLabel === url || cleanLabel.startsWith('http')) return url;
         return `${cleanLabel} (${url})`;
       });
-      // Strip bold/italic wrappers while keeping text crisp
+      // Strip bold wrappers while keeping text crisp
       cleaned = cleaned.replace(/\*\*([^*]+)\*\*/g, '$1');
       return cleaned;
     });
 
-  return lines
+  const restored = lines
     .join('\n')
+    .replace(/\uE001CODE_(\d+)\uE001/g, (_m, idxStr: string) => {
+      const rawCode = codeTokens[Number(idxStr)] || '';
+      if (rawCode.startsWith('```')) {
+        return rawCode.replace(/^```[^\n]*\n?/, '').replace(/\n?```$/, '');
+      }
+      return rawCode.slice(1, -1);
+    });
+
+  return restored
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .slice(0, 12_000);
@@ -503,12 +637,31 @@ function parseAtomFeed(xml: string, repo: ParsedGitHubRepo): FetchedGitHubReleas
     const author = entry.find('author > name').first().text().trim().slice(0, 80);
 
     const contentNode = entry.find('content').first();
-    const contentType = (contentNode.attr('type') || '').toLowerCase();
-    const rawContent = contentNode.text() || '';
-    const body =
-      contentType === 'html' || contentType === 'xhtml'
-        ? htmlChangelogToText(rawContent)
-        : markdownChangelogToText(rawContent);
+    const summaryNode = entry.find('summary').first();
+    const targetNode = contentNode.length ? contentNode : summaryNode;
+    const contentType = (targetNode.attr('type') || '').toLowerCase().trim();
+
+    let rawContent = '';
+    let isHtmlContent = contentType === 'html' || contentType === 'xhtml';
+
+    if (targetNode.length) {
+      const hasChildElements = targetNode.children().length > 0;
+      const textVal = targetNode.text() || '';
+      if (contentType === 'xhtml' || (hasChildElements && !textVal.includes('<'))) {
+        rawContent = targetNode.html() || textVal;
+        isHtmlContent = true;
+      } else {
+        rawContent = textVal;
+      }
+    }
+
+    if (!isHtmlContent && KNOWN_HTML_TAG_REGEX.test(rawContent)) {
+      isHtmlContent = true;
+    }
+
+    const body = isHtmlContent
+      ? htmlChangelogToText(rawContent)
+      : markdownChangelogToText(rawContent);
 
     const tagName = extractTagFromReleaseUrl(safeUrl, id).slice(0, 120) || rawTitle.slice(0, 120);
     const title = (rawTitle || tagName || 'Release').slice(0, 200);
@@ -641,7 +794,7 @@ export async function fetchGitHubReleasesForRepo(
       if (tagReleases.length > 0) {
         return {
           notModified: false,
-          etag: atomRes.headers.etag || '',
+          etag: '',
           releases: tagReleases,
           source: 'tags_atom',
         };

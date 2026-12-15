@@ -20,6 +20,7 @@ import type {
   LinkCheckData,
   ScrapedMetadata,
   SortMode,
+  TelegramBotStatus,
   TodoItem,
   VideoDownloadJob,
   VideoQuality,
@@ -611,5 +612,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload || {}),
     }),
-};
 
+  // Telegram Bot
+  getTelegramStatus: () => apiFetch<TelegramBotStatus>('/api/telegram/status'),
+  saveTelegramConfig: (payload: {
+    token?: string;
+    clearToken?: boolean;
+    enabled?: boolean;
+    allowedUsers?: string[];
+  }) =>
+    apiFetch<TelegramBotStatus>('/api/telegram/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createTelegramPairingCode: () =>
+    apiFetch<{ code: string; expiresAt: string }>('/api/telegram/pair', {
+      method: 'POST',
+    }),
+  testTelegramBot: () =>
+    apiFetch<{ ok: boolean; username: string; name: string }>('/api/telegram/test', {
+      method: 'POST',
+    }),
+};

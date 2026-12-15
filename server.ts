@@ -114,6 +114,14 @@ import {
   getSnapshotFileInfo,
   removeSnapshotFile,
 } from './server/snapshot.ts';
+import {
+  generateTelegramPairingCode,
+  getTelegramBotStatus,
+  saveTelegramBotConfig,
+  startTelegramBotIfConfigured,
+  stopTelegramBot,
+  testTelegramBotConnection,
+} from './server/telegram.ts';
 import type {
   BookmarkType,
   CardColor,
@@ -2042,6 +2050,55 @@ async function startServer(): Promise<void> {
     intervalTimer.unref();
   }
 
+  // --- Telegram Bot Configuration & Status (web-session only) ---
+  app.get('/api/telegram/status', requireWebSessionMiddleware, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getTelegramBotStatus());
+  });
+
+  app.post('/api/telegram/config', requireWebSessionMiddleware, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const updated = await saveTelegramBotConfig({
+        token: typeof req.body?.token === 'string' ? req.body.token : undefined,
+        clearToken: req.body?.clearToken === true,
+        enabled: typeof req.body?.enabled === 'boolean' ? req.body.enabled : undefined,
+        allowedUsers: Array.isArray(req.body?.allowedUsers)
+          ? req.body.allowedUsers.map(String)
+          : undefined,
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось обновить настройки Telegram-бота',
+      });
+    }
+  });
+
+  app.post('/api/telegram/pair', requireWebSessionMiddleware, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const pairing = generateTelegramPairingCode();
+      res.json(pairing);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось создать код привязки',
+      });
+    }
+  });
+
+  app.post('/api/telegram/test', requireWebSessionMiddleware, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await testTelegramBotConnection();
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Не удалось подключиться к Telegram Bot API',
+      });
+    }
+  });
+
   // --- Serve Frontend ---
   const publicDir = path.resolve(__dirname, 'public');
   if (fs.existsSync(publicDir)) {
@@ -2063,9 +2120,17 @@ async function startServer(): Promise<void> {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Dropkeep server listening on http://0.0.0.0:${PORT}`);
+    startTelegramBotIfConfigured();
   });
+
+  const shutdown = () => {
+    void stopTelegramBot();
+    server.close();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 startServer().catch((err) => {

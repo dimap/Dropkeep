@@ -565,13 +565,13 @@ export function GitHubFeedPanel({
             )}
 
             {/* Action Bar: Compact single-row layout */}
-            <div className="pt-1 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+            <div className="pt-1 flex flex-nowrap items-center gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
                 onClick={() => onEditBookmark(selectedBookmark)}
-                className="h-7.5 px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="h-7 sm:h-7.5 px-2 sm:px-2.5 rounded-md bg-[#0B72E7] hover:bg-[#0960C5] text-white text-[11.5px] sm:text-[12px] font-medium inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span>Редактировать</span>
               </button>
 
@@ -580,9 +580,9 @@ export function GitHubFeedPanel({
                   href={activeRepo?.canonical_url || selectedBookmark.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-7.5 px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                  className="h-7 sm:h-7.5 px-1.5 sm:px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[11.5px] sm:text-[12px] font-medium text-[#2C313A] dark:text-[#D3D7DF] hover:border-[#0B72E7] hover:text-[#0B72E7] dark:hover:text-[#58A6FF] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>GitHub</span>
                 </a>
               )}
@@ -593,9 +593,9 @@ export function GitHubFeedPanel({
                   target="_blank"
                   rel="noopener noreferrer"
                   title={activeRepo!.homepage}
-                  className="h-7.5 px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                  className="h-7 sm:h-7.5 px-1.5 sm:px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[11.5px] sm:text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <Globe className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>Сайт</span>
                 </a>
               )}
@@ -605,10 +605,10 @@ export function GitHubFeedPanel({
                 disabled={singleSyncing || loadingRepoDetails}
                 onClick={() => onSyncSingleRepo(selectedBookmark)}
                 title="Обновить информацию и релизы"
-                className="h-7.5 px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-55 cursor-pointer"
+                className="h-7 sm:h-7.5 px-1.5 sm:px-2 rounded-md border border-[#DCE1E8] dark:border-[#34373E] text-[11.5px] sm:text-[12px] font-medium text-[#5F6672] dark:text-[#A1A7B3] hover:border-[#0B72E7] hover:text-[#181A1F] dark:hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-55 cursor-pointer"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 shrink-0 ${singleSyncing || loadingRepoDetails ? 'animate-spin' : ''}`}
+                  className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${singleSyncing || loadingRepoDetails ? 'animate-spin' : ''}`}
                 />
                 <span>Обновить</span>
               </button>
