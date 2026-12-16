@@ -79,7 +79,7 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
           }}
           title={tr('Установить Dropkeep как приложение (PWA)', 'Install Dropkeep as an app (PWA)')}
           aria-label={tr('Установить Dropkeep как приложение', 'Install Dropkeep as an app')}
-          className="w-8 h-8 rounded-md flex items-center justify-center text-[#0B72E7] dark:text-[#58A6FF] hover:bg-[#E8F1FD] dark:hover:bg-[#192B44] transition-colors"
+          className="w-7 h-7 rounded-md flex items-center justify-center text-[#0B72E7] dark:text-[#58A6FF] hover:bg-[#E8F1FD] dark:hover:bg-[#192B44] transition-colors"
         >
           <Download className="w-4 h-4" />
         </button>
@@ -94,7 +94,7 @@ export function PWAInstallButton({ variant = 'icon' }: PWAInstallButtonProps) {
             onClick={() => setShowIOSGuide(true)}
             title={tr('Установить на экран «Домой»', 'Add to Home Screen')}
             aria-label={tr('Установить на iPhone или iPad', 'Install on iPhone or iPad')}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[#0B72E7] dark:text-[#58A6FF] hover:bg-[#E8F1FD] dark:hover:bg-[#192B44] transition-colors"
+            className="w-7 h-7 rounded-md flex items-center justify-center text-[#0B72E7] dark:text-[#58A6FF] hover:bg-[#E8F1FD] dark:hover:bg-[#192B44] transition-colors"
           >
             <Smartphone className="w-4 h-4" />
           </button>

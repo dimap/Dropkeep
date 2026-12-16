@@ -40,6 +40,7 @@ export interface AppPreferences {
   tagSort: TagSortMode;
   includeNested: boolean;
   confirmPermanentDelete: boolean;
+  pinnedFilters: SmartFilter[];
 }
 
 export type NavScope = 'all' | 'unsorted' | 'favorites' | 'trash' | 'collection';

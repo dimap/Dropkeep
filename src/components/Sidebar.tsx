@@ -19,6 +19,8 @@ import {
   Moon,
   PanelLeftClose,
   Pencil,
+  Pin,
+  PinOff,
   PlayCircle,
   Plus,
   Settings,
@@ -46,6 +48,7 @@ interface SidebarProps {
   activeCollectionId: string | null;
   activeFilter: SmartFilter;
   activeTag: string | null;
+  pinnedFilters: SmartFilter[];
   darkMode: boolean;
   darkSidebar?: boolean;
   mobileOpen: boolean;
@@ -61,6 +64,7 @@ interface SidebarProps {
   onOpenSettings: () => void;
   onSelectScope: (scope: NavScope, collectionId?: string | null) => void;
   onSelectFilter: (filter: SmartFilter) => void;
+  onTogglePinFilter: (filter: SmartFilter) => void;
   onSelectTag: (tag: string) => void;
   onCreateCollection: (parentId: string | null) => void;
   onEditCollection: (collection: Collection) => void;
@@ -77,6 +81,7 @@ export const Sidebar = memo(function Sidebar({
   activeCollectionId,
   activeFilter,
   activeTag,
+  pinnedFilters,
   darkMode,
   darkSidebar = false,
   mobileOpen,
@@ -92,6 +97,7 @@ export const Sidebar = memo(function Sidebar({
   onOpenSettings,
   onSelectScope,
   onSelectFilter,
+  onTogglePinFilter,
   onSelectTag,
   onCreateCollection,
   onEditCollection,
@@ -357,6 +363,11 @@ export const Sidebar = memo(function Sidebar({
     { key: 'local_blocked', label: tr('Доступны извне', 'Blocked locally'), count: stats.localBlocked, icon: Globe },
   ];
 
+  const pinnedSet = new Set(pinnedFilters);
+  const pinnedFilterItems = pinnedFilters
+    .map((key) => smartFilters.find((f) => f.key === key))
+    .filter((item): item is (typeof smartFilters)[number] => Boolean(item));
+
   const sidebarContent = (
     <aside
       ref={asideRef}
@@ -375,29 +386,29 @@ export const Sidebar = memo(function Sidebar({
         onReset={onResetSidebarWidth}
       />
       {/* Brand + Utility Row */}
-      <div className="h-[54px] px-3.5 flex items-center justify-between border-b border-[#E6E8EC]/80 dark:border-[#2B2D32] shrink-0">
+      <div className="h-[54px] px-2.5 flex items-center justify-between gap-1.5 border-b border-[#E6E8EC]/80 dark:border-[#2B2D32] shrink-0 min-w-0">
         <button
           type="button"
           onClick={() => {
             onSelectScope('all');
             onCloseMobile();
           }}
-          className="flex items-center gap-2 text-left group focus:outline-none"
+          className="min-w-0 flex items-center gap-2 text-left group focus:outline-none"
         >
           <DropkeepLogo className="w-7 h-7 shrink-0" />
-          <span className="text-[15px] font-bold tracking-[-0.02em] text-[#181A1F] dark:text-[#F1F3F5] whitespace-nowrap">
+          <span className="text-[15px] font-bold tracking-[-0.02em] text-[#181A1F] dark:text-[#F1F3F5] whitespace-nowrap truncate">
             Dropkeep
           </span>
         </button>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0">
           <PWAInstallButton variant="icon" />
           <button
             type="button"
             onClick={onToggleTheme}
             title={darkMode ? tr('Светлая тема', 'Light theme') : tr('Тёмная тема', 'Dark theme')}
             aria-label={darkMode ? tr('Включить светлую тему', 'Enable light theme') : tr('Включить тёмную тему', 'Enable dark theme')}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
+            className="w-7 h-7 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -406,7 +417,7 @@ export const Sidebar = memo(function Sidebar({
             onClick={onOpenSettings}
             title={tr('Настройки, импорт и Docker', 'Settings, import & Docker')}
             aria-label={tr('Открыть настройки', 'Open settings')}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
+            className="w-7 h-7 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -415,7 +426,7 @@ export const Sidebar = memo(function Sidebar({
             onClick={onCollapseDesktop}
             title={tr('Скрыть левое меню', 'Hide sidebar')}
             aria-label={tr('Скрыть левое меню', 'Hide sidebar')}
-            className="hidden lg:flex w-8 h-8 rounded-md items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
+            className="hidden lg:flex w-7 h-7 rounded-md items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C] hover:text-[#181A1F] dark:hover:text-white transition-colors cursor-pointer"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
@@ -423,7 +434,7 @@ export const Sidebar = memo(function Sidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label={tr('Закрыть меню', 'Close menu')}
-            className="lg:hidden w-8 h-8 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C]"
+            className="lg:hidden w-7 h-7 rounded-md flex items-center justify-center text-[#5F6672] dark:text-[#A1A7B3] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -516,6 +527,67 @@ export const Sidebar = memo(function Sidebar({
             <span className="flex-1 text-left truncate">{tr('Корзина', 'Trash')}</span>
             <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">{stats.trash}</span>
           </button>
+
+          {pinnedFilterItems.length > 0 && (
+            <div className="pt-1 mt-1 border-t border-[#E6E8EC]/70 dark:border-[#2B2D32]/80 space-y-0.5">
+              {pinnedFilterItems.map((f) => {
+                const Icon = f.icon;
+                const isActive = activeFilter === f.key;
+                return (
+                  <div
+                    key={`pinned-${f.key}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      onSelectFilter(isActive ? '' : f.key);
+                      onCloseMobile();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectFilter(isActive ? '' : f.key);
+                        onCloseMobile();
+                      }
+                    }}
+                    className={`dk-nav-item group flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-[13px] cursor-pointer transition-colors ${
+                      isActive
+                        ? 'bg-[#E8F1FD] dark:bg-[#192B44] text-[#0B72E7] dark:text-[#58A6FF] font-medium'
+                        : 'text-[#2C313A] dark:text-[#D3D7DF] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0 opacity-80" strokeWidth={1.85} />
+                    <span className="flex-1 text-left truncate">{f.label}</span>
+                    <button
+                      type="button"
+                      title={tr('Открепить из верхней панели', 'Unpin from top')}
+                      aria-label={tr('Открепить фильтр', 'Unpin filter')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTogglePinFilter(f.key);
+                      }}
+                      className="flex lg:hidden lg:group-hover:flex p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-[#8B929E] hover:text-[#181A1F] dark:hover:text-white shrink-0 cursor-pointer"
+                    >
+                      <PinOff className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="inline-flex lg:group-hover:hidden items-center gap-2 shrink-0">
+                      {typeof f.unreadCount === 'number' && f.unreadCount > 0 && (
+                        <span
+                          title={tr(`Новых релизов: ${f.unreadCount}`, `New releases: ${f.unreadCount}`)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[#0B72E7] dark:text-[#58A6FF]"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#0B72E7] dark:bg-[#58A6FF]" />
+                          {f.unreadCount}
+                        </span>
+                      )}
+                      <span className="text-[11px] tabular-nums text-[#8B929E] dark:text-[#747B88]">
+                        {f.count}
+                      </span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </nav>
 
         {/* Collections Section */}
@@ -573,15 +645,24 @@ export const Sidebar = memo(function Sidebar({
               {smartFilters.map((f) => {
                 const Icon = f.icon;
                 const isActive = activeFilter === f.key;
+                const isPinned = pinnedSet.has(f.key);
                 return (
-                  <button
+                  <div
                     key={f.key}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => {
                       onSelectFilter(isActive ? '' : f.key);
                       onCloseMobile();
                     }}
-                    className={`dk-nav-item w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-[13px] transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectFilter(isActive ? '' : f.key);
+                        onCloseMobile();
+                      }
+                    }}
+                    className={`dk-nav-item group flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-[13px] cursor-pointer transition-colors ${
                       isActive
                         ? 'bg-[#E8F1FD] dark:bg-[#192B44] text-[#0B72E7] dark:text-[#58A6FF] font-medium'
                         : 'text-[#2C313A] dark:text-[#D3D7DF] hover:bg-[#EBEDF0] dark:hover:bg-[#25272C]'
@@ -589,7 +670,37 @@ export const Sidebar = memo(function Sidebar({
                   >
                     <Icon className="w-4 h-4 shrink-0 opacity-75" strokeWidth={1.8} />
                     <span className="flex-1 text-left truncate">{f.label}</span>
-                    <span className="inline-flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      title={
+                        isPinned
+                          ? tr('Открепить из верхней панели', 'Unpin from top')
+                          : tr('Закрепить в верхней панели', 'Pin to top')
+                      }
+                      aria-label={
+                        isPinned
+                          ? tr('Открепить фильтр', 'Unpin filter')
+                          : tr('Закрепить фильтр', 'Pin filter')
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTogglePinFilter(f.key);
+                      }}
+                      className={`flex lg:hidden lg:group-hover:flex p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 shrink-0 cursor-pointer ${
+                        isPinned
+                          ? 'text-[#0B72E7] dark:text-[#58A6FF]'
+                          : 'text-[#8B929E] hover:text-[#181A1F] dark:hover:text-white'
+                      }`}
+                    >
+                      {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                    </button>
+                    <span className="inline-flex lg:group-hover:hidden items-center gap-1.5 shrink-0">
+                      {isPinned && (
+                        <Pin
+                          className="w-3 h-3 text-[#0B72E7]/80 dark:text-[#58A6FF]/80"
+                          aria-hidden="true"
+                        />
+                      )}
                       {typeof f.unreadCount === 'number' && f.unreadCount > 0 && (
                         <span
                           title={tr(`Новых релизов: ${f.unreadCount}`, `New releases: ${f.unreadCount}`)}
@@ -603,7 +714,7 @@ export const Sidebar = memo(function Sidebar({
                         {f.count}
                       </span>
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>

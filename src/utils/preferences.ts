@@ -21,6 +21,23 @@ const VALID_VIEW_MODES: ViewMode[] = ['list', 'grid', 'headlines', 'masonry'];
 const VALID_CLICK_ACTIONS: BookmarkClickAction[] = ['new_tab', 'same_tab', 'inspector'];
 const VALID_TAG_SORTS: TagSortMode[] = ['name', 'count'];
 export const ALL_CARD_BUTTONS: CardButtonId[] = ['edit', 'open', 'copy', 'pdf', 'favorite', 'trash'];
+export const VALID_PINNABLE_FILTERS: SmartFilter[] = [
+  'note',
+  'todo',
+  'article',
+  'video',
+  'youtube',
+  'github',
+  'image',
+  'link',
+  'document',
+  'highlights',
+  'offline',
+  'untagged',
+  'duplicates',
+  'broken',
+  'local_blocked',
+];
 
 export const DEFAULT_DISPLAY_FIELDS: DisplayFields = {
   cover: true,
@@ -51,6 +68,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   tagSort: 'count',
   includeNested: true,
   confirmPermanentDelete: true,
+  pinnedFilters: [],
 };
 
 function detectDefaultTheme(): AppTheme {
@@ -97,6 +115,16 @@ export function loadPreferences(): AppPreferences {
         )
       : base.cardButtons;
 
+    const pinnedFilters = Array.isArray(parsed.pinnedFilters)
+      ? Array.from(
+          new Set(
+            parsed.pinnedFilters.filter((f): f is SmartFilter =>
+              VALID_PINNABLE_FILTERS.includes(f as SmartFilter)
+            )
+          )
+        )
+      : base.pinnedFilters;
+
     return {
       theme: parsed.theme && VALID_THEMES.includes(parsed.theme) ? parsed.theme : base.theme,
       fallbackCoverStyle:
@@ -125,6 +153,7 @@ export function loadPreferences(): AppPreferences {
         typeof parsed.confirmPermanentDelete === 'boolean'
           ? parsed.confirmPermanentDelete
           : base.confirmPermanentDelete,
+      pinnedFilters,
     };
   } catch {
     return base;

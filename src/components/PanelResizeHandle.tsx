@@ -102,17 +102,12 @@ export function PanelResizeHandle({
     const panelEl = targetRef?.current || null;
     const startWidth = panelEl ? Math.round(panelEl.getBoundingClientRect().width) || width : width;
     let latestWidth = startWidth;
+    let hasDragged = false;
     let rafId = 0;
 
-    setDragging(true);
     const root = document.documentElement;
-    root.setAttribute('data-panel-resizing', 'true');
-    window.dispatchEvent(new CustomEvent('dk:panel-resize-start'));
-
     const prevCursor = document.body.style.cursor;
     const prevUserSelect = document.body.style.userSelect;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
 
     const flushWidth = () => {
       rafId = 0;
@@ -125,6 +120,15 @@ export function PanelResizeHandle({
 
     const onMove = (ev: PointerEvent) => {
       const delta = ev.clientX - startX;
+      if (!hasDragged) {
+        if (Math.abs(delta) < 3) return;
+        hasDragged = true;
+        setDragging(true);
+        root.setAttribute('data-panel-resizing', 'true');
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        window.dispatchEvent(new CustomEvent('dk:panel-resize-start'));
+      }
       const rawNext = side === 'left' ? startWidth - delta : startWidth + delta;
       const clamped = clampPanelWidth(rawNext, minWidth, maxWidth);
       if (clamped === latestWidth) return;
@@ -139,6 +143,13 @@ export function PanelResizeHandle({
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onUp);
+
+      if (!hasDragged) return;
+
       if (panelEl) {
         panelEl.style.width = `${latestWidth}px`;
       }
@@ -146,10 +157,6 @@ export function PanelResizeHandle({
       setDragging(false);
       document.body.style.cursor = prevCursor;
       document.body.style.userSelect = prevUserSelect;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('blur', onUp);
       onResize(latestWidth);
       window.dispatchEvent(new CustomEvent('dk:panel-resize-end'));
     };
@@ -167,8 +174,12 @@ export function PanelResizeHandle({
       aria-label={effectiveLabel}
       title={effectiveLabel}
       onPointerDown={handlePointerDown}
-      onDoubleClick={onReset}
-      className={`hidden lg:flex items-center justify-center absolute inset-y-0 w-2.5 z-20 cursor-col-resize group touch-none ${
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onReset();
+      }}
+      className={`dk-resize-handle hidden lg:flex items-center justify-center absolute inset-y-0 w-2.5 z-20 cursor-col-resize group touch-none ${
         side === 'left' ? '-left-1' : '-right-1'
       }`}
     >

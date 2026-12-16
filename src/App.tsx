@@ -507,6 +507,17 @@ export default function App() {
     }
   }, []);
 
+  const handleTogglePinFilter = useCallback((filter: SmartFilter) => {
+    if (!filter) return;
+    setPreferences((prev) => {
+      const exists = prev.pinnedFilters.includes(filter);
+      const nextPinned = exists
+        ? prev.pinnedFilters.filter((f) => f !== filter)
+        : [...prev.pinnedFilters, filter];
+      return { ...prev, pinnedFilters: nextPinned };
+    });
+  }, []);
+
   const updateCurrentContextView = useCallback(
     (updater: (current: ContextViewSettings) => ContextViewSettings) => {
       setViewSettingsByContext((prev) => {
@@ -1674,6 +1685,7 @@ export default function App() {
         activeCollectionId={activeCollectionId}
         activeFilter={activeFilter}
         activeTag={activeTag}
+        pinnedFilters={preferences.pinnedFilters}
         darkMode={darkMode}
         darkSidebar={preferences.theme === 'dark-sidebar'}
         mobileOpen={mobileSidebarOpen}
@@ -1689,6 +1701,7 @@ export default function App() {
         onOpenSettings={handleOpenSettings}
         onSelectScope={handleSelectScope}
         onSelectFilter={handleSelectFilter}
+        onTogglePinFilter={handleTogglePinFilter}
         onSelectTag={handleSelectTag}
         onCreateCollection={handleCreateCollection}
         onEditCollection={handleEditCollection}

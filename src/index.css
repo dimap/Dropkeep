@@ -97,6 +97,10 @@ html[data-panel-resizing="true"] .dk-right-panel {
   pointer-events: none !important;
 }
 
+html[data-panel-resizing="true"] .dk-resize-handle {
+  pointer-events: auto !important;
+}
+
 html[data-panel-resizing="true"] .dk-sidebar,
 html[data-panel-resizing="true"] .dk-right-panel,
 html[data-panel-resizing="true"] .dk-card,
