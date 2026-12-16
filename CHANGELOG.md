@@ -3,6 +3,40 @@
 All notable changes to Dropkeep are documented in this file.  
 [Русская версия (CHANGELOG.ru.md)](CHANGELOG.ru.md)
 
+## [1.6.0] — 2026-12-16
+
+Quality-of-life and reliability release adding **pinned sidebar filters**, **System theme support**, **inline To-Do quick-add**, **weighted search relevance ranking**, **exclusion support in AI smart search**, **Reddit/Notion/SPA offline snapshot extraction**, and **much smoother sidebar resizing** on large bookmark libraries.
+
+### Added
+
+- **Pinned Smart Filters in Sidebar**:
+  - Any filter in the **Filters** section (such as *Notes* or *To-Do*) can now be pinned via its pin button to appear in the top navigation block right below *Trash*.
+  - Pinned list starts empty by default so the top section stays minimal, persists across sessions in user preferences, and supports unpinning from either location.
+- **System Theme**:
+  - Added a **System** theme option in *Settings → App* that automatically follows your OS light/dark appearance (`prefers-color-scheme`) in real time alongside *Light*, *Dark*, *Dark sidebar*, and *Sepia*.
+- **Inline To-Do Quick-Add in Preview**:
+  - Added a quick-add task input with priority selector directly inside the To-Do bookmark preview modal so new checklist items can be added immediately without opening the full editor.
+- **AI Smart Search Exclusions & Negation**:
+  - Smart Search now reliably handles exclusion queries (e.g., *"All bookmarks except github"*, *"without videos"*, `-domain:...`, `-is:...`, `-type:...`), with robust structured JSON fallback and deterministic parsing when LLM responses are empty or malformed.
+
+### Improved
+
+- **Weighted Search Relevance Ranking**:
+  - Under default sorting, search queries now rank exact and prefix matches in **title**, **tags**, and **domain** significantly higher than matches in **notes/excerpts** and **offline page body text**, keeping primary results (e.g., Steam bookmarks when searching `steam`) at the top.
+- **Reddit, Notion & SPA Offline Snapshots**:
+  - Added specialized extractors and structured payload fallbacks (`__NEXT_DATA__`, JSON-LD, Reddit JSON / `old.reddit.com`, Notion public page data) so pages that initially return a JavaScript loading shell produce readable offline HTML snapshots and accurate metadata.
+- **Context-Aware Quick Search Operator Hints**:
+  - The search operator hint popover now hides automatically while typing normal search terms and stays visible only when the search input is empty or while typing a matching operator prefix (`is:`, `type:`, `domain:`, or `-`).
+- **Sidebar & Panel Resize Performance**:
+  - Replaced global CSS variable updates during drag with direct target panel width updates in `requestAnimationFrame`, added `content-visibility: auto` and layout containment for cards/rows, froze grid wrapper width during drag on large collections, and removed permanent `backdrop-blur` on static card badges.
+
+### Fixed
+
+- **Resize Handle Double-Click & Narrow Header**:
+  - Added a drag movement threshold on resize handles so double-clicking reliably resets panel width to default, and adjusted sidebar header controls so the collapse button never clips at minimum sidebar width (`210px`).
+
+---
+
 ## [1.5.0] — 2026-12-15
 
 Major release adding **full English & Russian localization** across the web app, AI prompts, Telegram bot, and documentation, alongside the GitHub Releases tracker, Telegram bot integration, dual link availability checker with proxy/Wayback recovery, grouped duplicate comparison, per-filter view settings, PWA support, and customizable themes.

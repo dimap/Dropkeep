@@ -13,7 +13,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-1.5.0-0B72E7?style=flat-square" alt="Version 1.5.0" />
+  <img src="https://img.shields.io/badge/Version-1.6.0-0B72E7?style=flat-square" alt="Version 1.6.0" />
   <img src="https://img.shields.io/badge/Self--Hosted-Docker-0B72E7?style=flat-square" alt="Docker Self-Hosted" />
   <img src="https://img.shields.io/badge/Database-SQLite%20WAL-334155?style=flat-square" alt="SQLite WAL" />
   <img src="https://img.shields.io/badge/Frontend-React%2019%20%2B%20Tailwind%20v4-0EA5E9?style=flat-square" alt="React 19" />
@@ -61,8 +61,8 @@
   - Brief summary (via [AI](#custom-ai-models-optional))
   - Collection and tags
 - **Nested collections** with custom icons or emoji, drag-and-drop support, and optional subfolder inclusion.
-- **Smart filters** by content type or bookmark properties. Several filters come with dedicated interfaces that make managing that content much easier.
-- **Advanced search** — searches across all bookmark data with optional AI semantic search. Supports search operators (`is:favorite`, `is:github`, `is:offline`, `is:untagged`, `type:note`, `type:todo`, `domain:github.com`).
+- **Smart filters** by content type or bookmark properties, with the option to pin favorite filters to the top sidebar section. Several filters come with dedicated interfaces that make managing that content much easier.
+- **Advanced search** — relevance-ranked search across all bookmark data with optional AI semantic search. Supports search and exclusion operators (`is:favorite`, `is:github`, `is:offline`, `is:untagged`, `type:note`, `type:todo`, `domain:github.com`, `-domain:...`).
 - **Bulk actions** — refresh previews, check link availability, move, tag, favorite, restore, or delete multiple items at once.
 
 ### Dual Link Availability Checker & Recovery
@@ -90,7 +90,7 @@
 
 ### Notes & To-Do Lists
 - **Built-in notes** with cover images, Markdown formatting, and tags.
-- **To-Do lists** — every individual task supports **percentage progress** and **priority levels**.
+- **To-Do lists** — every individual task supports **percentage progress** and **priority levels**, with quick inline task addition right in the preview modal.
 
 ### Telegram Bot
 - Integrated bot configurable in *Settings → Tools → Telegram Bot* or via `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` (with one-time 6-digit `/pair` codes).
@@ -196,8 +196,8 @@ docker compose pull && docker compose up -d
 
 Available image tags:
 - `ghcr.io/dimap/dropkeep:latest` — latest stable release
-- `ghcr.io/dimap/dropkeep:1.5.0` — exact release version
-- `ghcr.io/dimap/dropkeep:1.5` or `:1` — latest version in the `1.5.x` / `1.x` branch
+- `ghcr.io/dimap/dropkeep:1.6.0` — exact release version
+- `ghcr.io/dimap/dropkeep:1.6` or `:1` — latest version in the `1.6.x` / `1.x` branch
 - `ghcr.io/dimap/dropkeep:preview` — test image from a manual build; used to test upcoming features and may contain unexpected bugs.
 
 ### Option 2. Build from Source
