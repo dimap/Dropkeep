@@ -1,4 +1,6 @@
+import { isGitHubRepoUrl } from './github.ts';
 import type { BookmarkRecord } from './types.ts';
+import { isYouTubeUrl } from './youtube.ts';
 
 export interface AiStatus {
   configured: boolean;
@@ -127,9 +129,23 @@ function stripThinkingBlocks(rawText: string): string {
     .trim();
 }
 
-function parseJsonObjectLoose(rawText: string): Record<string, unknown> | null {
+function tryParseJsonCandidate(candidate: string): unknown {
+  try {
+    return JSON.parse(candidate) as unknown;
+  } catch {
+    // Retry after removing trailing commas before } or ]
+    try {
+      const noTrailingCommas = candidate.replace(/,\s*([}\]])/g, '$1');
+      return JSON.parse(noTrailingCommas) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function parseJsonValueLoose(rawText: string): unknown {
   const cleaned = stripThinkingBlocks(rawText);
-  if (!cleaned) return null;
+  if (!cleaned) return undefined;
 
   const unfenced = cleaned
     .replace(/^```(?:json)?\s*/i, '')
@@ -138,14 +154,14 @@ function parseJsonObjectLoose(rawText: string): Record<string, unknown> | null {
 
   const candidates: string[] = [unfenced];
 
-  // Try extracting fenced JSON blocks first if model added surrounding prose
+  // Extract fenced JSON blocks if model added surrounding prose
   const fencedMatches = Array.from(cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi));
   for (let i = fencedMatches.length - 1; i >= 0; i--) {
     const inner = fencedMatches[i][1]?.trim();
     if (inner) candidates.push(inner);
   }
 
-  // Try greedy outer braces and also scan from the last '{' backwards
+  // Greedy outer object & backwards '{' scan
   const objMatch = unfenced.match(/\{[\s\S]*\}/);
   if (objMatch) candidates.push(objMatch[0]);
 
@@ -161,15 +177,21 @@ function parseJsonObjectLoose(rawText: string): Record<string, unknown> | null {
     }
   }
 
+  // Top-level array fallback
+  const arrMatch = unfenced.match(/\[[\s\S]*\]/);
+  if (arrMatch) candidates.push(arrMatch[0]);
+
   for (const candidate of candidates) {
-    try {
-      const parsed = JSON.parse(candidate) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      // try next candidate
-    }
+    const parsed = tryParseJsonCandidate(candidate);
+    if (parsed !== undefined) return parsed;
+  }
+  return undefined;
+}
+
+export function parseJsonObjectLoose(rawText: string): Record<string, unknown> | null {
+  const parsed = parseJsonValueLoose(rawText);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    return parsed as Record<string, unknown>;
   }
   return null;
 }
@@ -413,7 +435,7 @@ async function callOpenAiCompatibleChat(
   messages: Array<{ role: 'system' | 'user'; content: string }>,
   maxTokens = 512,
   timeoutMs = 25_000,
-  options?: { allowReasoningOnly?: boolean }
+  options?: { allowReasoningOnly?: boolean; fallbackToReasoningIfJson?: boolean }
 ): Promise<{ content: string; model: string }> {
   const { apiUrl, apiKey, model } = getAiConfig();
   if (!apiUrl || !model) {
@@ -514,6 +536,12 @@ async function callOpenAiCompatibleChat(
   ).trim();
 
   if (!content) {
+    if (options?.fallbackToReasoningIfJson && reasoning) {
+      const recovered = parseJsonValueLoose(reasoning);
+      if (recovered !== undefined) {
+        return { content: reasoning, model };
+      }
+    }
     if (options?.allowReasoningOnly && (reasoning || choice || data.id || data.model)) {
       return { content: reasoning || 'OK', model };
     }
@@ -724,6 +752,327 @@ export async function testAiConnection(): Promise<{ ok: boolean; model: string; 
   };
 }
 
+const SEARCH_STOPWORDS = new Set([
+  'все',
+  'всех',
+  'всё',
+  'закладки',
+  'закладок',
+  'закладку',
+  'ссылки',
+  'ссылок',
+  'ссылка',
+  'найди',
+  'найти',
+  'покажи',
+  'показать',
+  'выведи',
+  'где',
+  'про',
+  'для',
+  'или',
+  'как',
+  'что',
+  'это',
+  'кроме',
+  'без',
+  'исключая',
+  'исключить',
+  'не',
+  'all',
+  'bookmark',
+  'bookmarks',
+  'link',
+  'links',
+  'find',
+  'show',
+  'get',
+  'about',
+  'for',
+  'with',
+  'the',
+  'and',
+  'except',
+  'excluding',
+  'without',
+  'minus',
+  'not',
+]);
+
+interface SmartSearchQueryPlan {
+  mode: 'filter' | 'semantic';
+  excludeTerms: string[];
+  excludeDomains: string[];
+  excludeTypes: string[];
+  includeTerms: string[];
+  includeDomains: string[];
+  includeTypes: string[];
+  onlyFavorites: boolean;
+  onlyUntagged: boolean;
+  onlyOffline: boolean;
+  semanticQuery: string;
+  reason: string;
+}
+
+function expandKnownExclusionAlias(
+  raw: string,
+  excludeTerms: Set<string>,
+  excludeDomains: Set<string>,
+  excludeTypes: Set<string>
+) {
+  const clean = raw.toLowerCase().replace(/^[@#]+/, '').trim();
+  if (!clean || clean.length < 2) return;
+  if (clean === 'github' || clean === 'гитхаб' || clean.includes('github.com')) {
+    excludeDomains.add('github.com');
+    excludeTerms.add('github');
+  } else if (clean === 'youtube' || clean === 'ютуб' || clean.includes('youtube.com') || clean === 'youtu.be') {
+    excludeDomains.add('youtube.com');
+    excludeDomains.add('youtu.be');
+    excludeTerms.add('youtube');
+  } else if (clean === 'reddit' || clean === 'реддит') {
+    excludeDomains.add('reddit.com');
+    excludeDomains.add('redd.it');
+    excludeTerms.add('reddit');
+  } else if (clean === 'notion' || clean === 'ноушн') {
+    excludeDomains.add('notion.so');
+    excludeDomains.add('notion.site');
+    excludeTerms.add('notion');
+  } else if (clean === 'видео' || clean === 'video' || clean === 'videos') {
+    excludeTypes.add('video');
+  } else if (clean === 'заметки' || clean === 'заметка' || clean === 'notes' || clean === 'note') {
+    excludeTypes.add('note');
+  } else if (clean === 'задачи' || clean === 'todo' || clean === 'todos') {
+    excludeTypes.add('todo');
+  } else if (clean === 'статьи' || clean === 'article' || clean === 'articles') {
+    excludeTypes.add('article');
+  } else if (clean === 'картинки' || clean === 'изображения' || clean === 'images' || clean === 'image') {
+    excludeTypes.add('image');
+  } else if (clean === 'документы' || clean === 'documents' || clean === 'document') {
+    excludeTypes.add('document');
+  } else if (clean.includes('.')) {
+    excludeDomains.add(clean.replace(/^https?:\/\//, '').split('/')[0]);
+  } else {
+    excludeTerms.add(clean);
+  }
+}
+
+export function analyzeSmartSearchQueryFallback(query: string, lang: 'ru' | 'en' = 'ru'): SmartSearchQueryPlan {
+  const excludeTerms = new Set<string>();
+  const excludeDomains = new Set<string>();
+  const excludeTypes = new Set<string>();
+  const includeTerms: string[] = [];
+  const includeDomains: string[] = [];
+  const includeTypes: string[] = [];
+
+  let working = query.trim();
+  // Capture exclusion segments like "кроме github и youtube", "без видео", "except github"
+  const exclMatch = working.match(
+    /(?:^|\s)(?:кроме|за\s+исключением|исключая|без|except(?:\s+for)?|excluding|without|minus)\s+([^,;]+)$/i
+  );
+  if (exclMatch) {
+    const rawExcl = exclMatch[1];
+    working = working.slice(0, exclMatch.index).trim();
+    const parts = rawExcl
+      .split(/(?:\s+(?:и|или|and|or)\s+|[,/]+)/i)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    for (const part of parts) {
+      expandKnownExclusionAlias(part, excludeTerms, excludeDomains, excludeTypes);
+    }
+  }
+
+  // Also capture inline -token exclusions
+  const remainingWords: string[] = [];
+  for (const tok of working.split(/\s+/)) {
+    if (!tok) continue;
+    if (tok.startsWith('-') && tok.length > 1) {
+      expandKnownExclusionAlias(tok.slice(1), excludeTerms, excludeDomains, excludeTypes);
+    } else {
+      remainingWords.push(tok);
+    }
+  }
+
+  const meaningfulWords = remainingWords
+    .map((w) => w.replace(/^[.,;:!?()[\]{}"'`]+|[.,;:!?()[\]{}"'`]+$/g, '').trim())
+    .filter((w) => w.length >= 2 && !SEARCH_STOPWORDS.has(w.toLowerCase()));
+
+  const hasExclusions =
+    excludeTerms.size > 0 || excludeDomains.size > 0 || excludeTypes.size > 0;
+  const isFilterOnly = hasExclusions && meaningfulWords.length === 0;
+
+  return {
+    mode: isFilterOnly ? 'filter' : 'semantic',
+    excludeTerms: Array.from(excludeTerms),
+    excludeDomains: Array.from(excludeDomains),
+    excludeTypes: Array.from(excludeTypes),
+    includeTerms,
+    includeDomains,
+    includeTypes,
+    onlyFavorites: /\b(избранн\w*|favorite|favorites)\b/i.test(query),
+    onlyUntagged: /\b(без\s+тегов|untagged)\b/i.test(query),
+    onlyOffline: /\b(офлайн|offline)\b/i.test(query),
+    semanticQuery: meaningfulWords.join(' '),
+    reason: isFilterOnly
+      ? lang === 'en'
+        ? 'Matched filter criteria'
+        : 'Соответствует условиям фильтра'
+      : '',
+  };
+}
+
+function normalizeStringArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .map((item) => String(item || '').trim().toLowerCase())
+    .filter((s) => s.length >= 2)
+    .slice(0, 12);
+}
+
+async function planSmartSearchWithAi(
+  query: string,
+  lang: 'ru' | 'en'
+): Promise<{ plan: SmartSearchQueryPlan; model: string } | null> {
+  const hasFilterOrNegationCue =
+    /(?:^|\s)(?:кроме|без|исключая|за\s+исключением|все|всех|всё|только|не|except|excluding|without|minus|all|only|not|-\w)/i.test(
+      query
+    );
+  if (!hasFilterOrNegationCue) return null;
+
+  const systemPrompt = [
+    'You convert a bookmark search query into structured filter/exclusion constraints plus optional semantic topic.',
+    'Respond ONLY with a valid JSON object (no markdown, no commentary):',
+    '{"mode":"filter"|"semantic","exclude_domains":[],"exclude_terms":[],"exclude_types":[],"include_domains":[],"include_terms":[],"include_types":[],"only_favorites":false,"only_untagged":false,"only_offline":false,"semantic_query":"","reason":""}',
+    'Rules:',
+    '- Use "mode": "filter" when the user wants ALL bookmarks matching structural/exclusion rules (e.g. "Все закладки кроме github", "All bookmarks except youtube", "Only favorites without tags", "Everything except notes"). Leave "semantic_query": "" in that case.',
+    '- Use "mode": "semantic" when there is a topic/meaning to search for (e.g. "статьи про docker кроме youtube" -> exclude_domains: ["youtube.com", "youtu.be"], exclude_terms: ["youtube"], semantic_query: "docker").',
+    '- Allowed types in include_types / exclude_types: link, article, image, video, document, note, todo.',
+    '- For domain exclusions like "github" -> exclude_domains: ["github.com"], exclude_terms: ["github"]. For "youtube" -> ["youtube.com", "youtu.be"].',
+    lang === 'en'
+      ? '- "reason": brief 3-6 word explanation in English.'
+      : '- "reason": краткое пояснение 3-6 слов на русском.',
+  ].join('\n');
+
+  try {
+    const { content, model } = await callOpenAiCompatibleChat(
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: `Query: ${query}` },
+      ],
+      900,
+      20_000,
+      { fallbackToReasoningIfJson: true }
+    );
+    const parsed = parseJsonObjectLoose(content);
+    if (!parsed) return null;
+
+    const excludeDomains = new Set<string>(normalizeStringArray(parsed.exclude_domains));
+    const excludeTerms = new Set<string>(normalizeStringArray(parsed.exclude_terms));
+    const excludeTypes = new Set<string>(normalizeStringArray(parsed.exclude_types));
+
+    // Expand aliases inside excludeTerms (e.g. if LLM returned only exclude_terms: ["github"])
+    for (const t of Array.from(excludeTerms)) {
+      expandKnownExclusionAlias(t, excludeTerms, excludeDomains, excludeTypes);
+    }
+
+    const includeDomains = normalizeStringArray(parsed.include_domains);
+    const includeTerms = normalizeStringArray(parsed.include_terms);
+    const includeTypes = normalizeStringArray(parsed.include_types);
+    const onlyFavorites = Boolean(parsed.only_favorites);
+    const onlyUntagged = Boolean(parsed.only_untagged);
+    const onlyOffline = Boolean(parsed.only_offline);
+    const semanticQuery =
+      typeof parsed.semantic_query === 'string' ? parsed.semantic_query.trim() : '';
+    const hasRule =
+      excludeDomains.size > 0 ||
+      excludeTerms.size > 0 ||
+      excludeTypes.size > 0 ||
+      includeDomains.length > 0 ||
+      includeTerms.length > 0 ||
+      includeTypes.length > 0 ||
+      onlyFavorites ||
+      onlyUntagged ||
+      onlyOffline;
+
+    const mode: 'filter' | 'semantic' =
+      (parsed.mode === 'filter' || (!semanticQuery && hasRule)) ? 'filter' : 'semantic';
+
+    const reason =
+      typeof parsed.reason === 'string' && parsed.reason.trim()
+        ? parsed.reason.trim().slice(0, 120)
+        : lang === 'en'
+          ? 'Matched filter criteria'
+          : 'Соответствует условиям запроса';
+
+    return {
+      plan: {
+        mode,
+        excludeTerms: Array.from(excludeTerms),
+        excludeDomains: Array.from(excludeDomains),
+        excludeTypes: Array.from(excludeTypes),
+        includeTerms,
+        includeDomains,
+        includeTypes,
+        onlyFavorites,
+        onlyUntagged,
+        onlyOffline,
+        semanticQuery: semanticQuery || (mode === 'semantic' ? query : ''),
+        reason,
+      },
+      model,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function applySmartSearchPlanFilters(
+  bookmarks: BookmarkRecord[],
+  plan: SmartSearchQueryPlan
+): BookmarkRecord[] {
+  return bookmarks.filter((bm) => {
+    const domain = bm.domain.toLowerCase();
+    const url = bm.url.toLowerCase();
+    const title = bm.title.toLowerCase();
+    const tags = bm.tags.map((t) => t.toLowerCase());
+    const metaHaystack = `${title} ${domain} ${url} ${tags.join(' ')} ${bm.excerpt.toLowerCase()} ${bm.note.toLowerCase()}`;
+
+    if (plan.onlyFavorites && !bm.is_favorite) return false;
+    if (plan.onlyUntagged && bm.tags.length > 0) return false;
+    if (plan.onlyOffline && !(bm.snapshot_size > 0)) return false;
+
+    if (plan.includeTypes.length > 0 && !plan.includeTypes.includes(bm.type)) return false;
+    if (plan.excludeTypes.includes(bm.type)) return false;
+
+    if (
+      plan.includeDomains.length > 0 &&
+      !plan.includeDomains.some((d) => domain.includes(d) || url.includes(d))
+    ) {
+      return false;
+    }
+
+    for (const exDom of plan.excludeDomains) {
+      if (exDom === 'github.com' && isGitHubRepoUrl(bm.url)) return false;
+      if ((exDom === 'youtube.com' || exDom === 'youtu.be') && isYouTubeUrl(bm.url)) return false;
+      if (domain === exDom || domain.endsWith(`.${exDom}`) || domain.includes(exDom) || url.includes(exDom)) {
+        return false;
+      }
+    }
+
+    for (const exTerm of plan.excludeTerms) {
+      if (exTerm === 'github' && isGitHubRepoUrl(bm.url)) return false;
+      if (exTerm === 'youtube' && isYouTubeUrl(bm.url)) return false;
+      if (metaHaystack.includes(exTerm)) return false;
+    }
+
+    if (plan.includeTerms.length > 0) {
+      const fullHaystack = `${metaHaystack} ${bm.reader_content.slice(0, 1200).toLowerCase()}`;
+      if (!plan.includeTerms.some((t) => fullHaystack.includes(t))) return false;
+    }
+
+    return true;
+  });
+}
+
 function shortlistBookmarksForSmartSearch(
   bookmarks: BookmarkRecord[],
   query: string,
@@ -735,27 +1084,33 @@ function shortlistBookmarksForSmartSearch(
     .toLowerCase()
     .split(/[\s,.;:!?()[\]{}"'`/\\-]+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 2);
+    .filter((t) => t.length >= 2 && !SEARCH_STOPWORDS.has(t));
   const stems = rawTokens.map((t) => (t.length >= 5 ? t.slice(0, -1) : t));
 
   const scored = bookmarks.map((bm, idx) => {
-    const haystack = [
-      bm.title,
-      bm.domain,
+    const titleDomainTags = `${bm.title} ${bm.domain} ${bm.tags.join(' ')}`.toLowerCase();
+    const secondary = [
       bm.excerpt,
       bm.note,
       bm.todo_items.map((t) => t.text).join(' '),
-      bm.tags.join(' '),
-      bm.reader_content.slice(0, 1200),
       bm.highlights.map((h) => `${h.text} ${h.note}`).join(' '),
     ]
       .join(' ')
       .toLowerCase();
+    const readerHead = bm.reader_content.slice(0, 1200).toLowerCase();
 
     let score = 0;
     for (let i = 0; i < rawTokens.length; i++) {
-      if (haystack.includes(rawTokens[i])) score += 4;
-      else if (stems[i].length >= 3 && haystack.includes(stems[i])) score += 2;
+      const tok = rawTokens[i];
+      const stem = stems[i];
+      if (titleDomainTags.includes(tok)) score += 8;
+      else if (secondary.includes(tok)) score += 4;
+      else if (readerHead.includes(tok)) score += 1.5;
+      else if (stem.length >= 3) {
+        if (titleDomainTags.includes(stem)) score += 4;
+        else if (secondary.includes(stem)) score += 2;
+        else if (readerHead.includes(stem)) score += 0.8;
+      }
     }
     if (bm.is_favorite) score += 0.5;
     // Slight recency bias as tie-breaker
@@ -767,72 +1122,43 @@ function shortlistBookmarksForSmartSearch(
   return scored.slice(0, limit).map((s) => s.bm);
 }
 
-export async function smartSearchBookmarksWithAi(input: {
-  query: string;
-  bookmarks: BookmarkRecord[];
-  lang?: 'ru' | 'en';
-}): Promise<SmartSearchAiResult> {
-  const cleanQuery = input.query.trim().slice(0, 300);
-  if (!cleanQuery) {
-    return { matchedIds: [], reasons: {}, model: getAiStatus().model, scannedCount: 0 };
+function extractSmartSearchMatchesFromContent(
+  content: string,
+  candidates: BookmarkRecord[]
+): { matchedIds: string[]; reasons: Record<string, string>; parsedSuccessfully: boolean } {
+  const parsedVal = parseJsonValueLoose(content);
+  if (parsedVal === undefined) {
+    return { matchedIds: [], reasons: {}, parsedSuccessfully: false };
   }
 
-  const candidates = shortlistBookmarksForSmartSearch(input.bookmarks, cleanQuery, 70);
-  if (candidates.length === 0) {
-    return { matchedIds: [], reasons: {}, model: getAiStatus().model, scannedCount: 0 };
+  let rawMatches: unknown[] = [];
+  if (Array.isArray(parsedVal)) {
+    rawMatches = parsedVal;
+  } else if (parsedVal && typeof parsedVal === 'object') {
+    const obj = parsedVal as Record<string, unknown>;
+    if (Array.isArray(obj.matches)) rawMatches = obj.matches;
+    else if (Array.isArray(obj.results)) rawMatches = obj.results;
+    else if (Array.isArray(obj.items)) rawMatches = obj.items;
+    else if (Array.isArray(obj.ids)) rawMatches = obj.ids;
+    else {
+      return { matchedIds: [], reasons: {}, parsedSuccessfully: false };
+    }
+  } else {
+    return { matchedIds: [], reasons: {}, parsedSuccessfully: false };
   }
 
-  const catalogLines = candidates.map((bm, i) => {
-    const snippetSource = [bm.excerpt, bm.note, bm.reader_content.slice(0, 260)]
-      .map((s) => s.replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-      .join(' — ')
-      .slice(0, 220);
-    const tagStr = bm.tags.length > 0 ? ` #${bm.tags.slice(0, 6).join(' #')}` : '';
-    const titleStr = bm.title.replace(/\s+/g, ' ').trim().slice(0, 110);
-    return `[${i + 1}] ${titleStr} (${bm.domain})${tagStr}${snippetSource ? ` | ${snippetSource}` : ''}`;
-  });
-
-  const isEn = input.lang === 'en';
-  const systemPrompt = [
-    'You are a semantic search engine for a personal bookmark library.',
-    'Find bookmarks from the numbered catalog that match the user query by meaning, topic, synonyms, Russian/English equivalents, or intent — not only exact words.',
-    'Respond ONLY with a valid JSON object (no markdown, no explanation outside JSON):',
-    isEn
-      ? '{"matches": [{"idx": 1, "reason": "brief 3-7 word explanation in English"}]}'
-      : '{"matches": [{"idx": 1, "reason": "краткое пояснение 3-7 слов на русском"}]}',
-    'Rules:',
-    '- Order matches from most relevant to least relevant.',
-    '- Include only genuinely relevant bookmarks (up to 15). If nothing fits, return {"matches": []}.',
-    '- "idx" MUST be an integer index from the catalog.',
-    isEn
-      ? '- Keep "reason" concise in English (max 70 chars).'
-      : '- Keep "reason" concise in Russian (max 70 chars).',
-  ].join('\n');
-
-  const userPrompt = `User search query: ${cleanQuery}\n\nBookmarks catalog (${candidates.length} items):\n${catalogLines.join('\n')}`;
-
-  const { content, model } = await callOpenAiCompatibleChat(
-    [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ],
-    1100,
-    35_000
-  );
-
-  const parsed = parseJsonObjectLoose(content);
   const matchedIds: string[] = [];
   const reasons: Record<string, string> = {};
   const seen = new Set<string>();
 
-  const rawMatches = parsed && Array.isArray(parsed.matches) ? parsed.matches : [];
   for (const item of rawMatches) {
     let idxNum: number | null = null;
     let reasonText = '';
 
     if (typeof item === 'number' && Number.isInteger(item)) {
       idxNum = item;
+    } else if (typeof item === 'string' && /^\d+$/.test(item.trim())) {
+      idxNum = Number.parseInt(item.trim(), 10);
     } else if (item && typeof item === 'object') {
       const obj = item as Record<string, unknown>;
       const rawIdx = obj.idx ?? obj.index ?? obj.id;
@@ -854,13 +1180,164 @@ export async function smartSearchBookmarksWithAi(input: {
     if (reasonText) {
       reasons[bm.id] = reasonText;
     }
-    if (matchedIds.length >= 20) break;
+    if (matchedIds.length >= 25) break;
+  }
+
+  return { matchedIds, reasons, parsedSuccessfully: true };
+}
+
+export async function smartSearchBookmarksWithAi(input: {
+  query: string;
+  bookmarks: BookmarkRecord[];
+  lang?: 'ru' | 'en';
+}): Promise<SmartSearchAiResult> {
+  const cleanQuery = input.query.trim().slice(0, 300);
+  if (!cleanQuery || input.bookmarks.length === 0) {
+    return { matchedIds: [], reasons: {}, model: getAiStatus().model, scannedCount: 0 };
+  }
+
+  const lang: 'ru' | 'en' = input.lang === 'en' ? 'en' : 'ru';
+  const fallbackPlan = analyzeSmartSearchQueryFallback(cleanQuery, lang);
+  const aiPlanResult = await planSmartSearchWithAi(cleanQuery, lang);
+  const activePlan = aiPlanResult?.plan || fallbackPlan;
+
+  const filteredPool = applySmartSearchPlanFilters(input.bookmarks, activePlan);
+
+  // Filter-only / exclusion-only query (e.g. "Все закладки кроме github"): return ALL matching bookmarks cleanly
+  if (activePlan.mode === 'filter') {
+    const reasons: Record<string, string> = {};
+    const label = activePlan.reason || (lang === 'en' ? 'Matched filter' : 'Соответствует фильтру');
+    for (const bm of filteredPool) {
+      reasons[bm.id] = label;
+    }
+    return {
+      matchedIds: filteredPool.map((b) => b.id),
+      reasons,
+      model: aiPlanResult?.model || getAiStatus().model,
+      scannedCount: input.bookmarks.length,
+    };
+  }
+
+  const topicQuery = activePlan.semanticQuery || cleanQuery;
+  const candidates = shortlistBookmarksForSmartSearch(filteredPool, topicQuery, 70);
+  if (candidates.length === 0) {
+    return {
+      matchedIds: [],
+      reasons: {},
+      model: aiPlanResult?.model || getAiStatus().model,
+      scannedCount: filteredPool.length,
+    };
+  }
+
+  const catalogLines = candidates.map((bm, i) => {
+    const snippetSource = [bm.excerpt, bm.note, bm.reader_content.slice(0, 260)]
+      .map((s) => s.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .join(' — ')
+      .slice(0, 220);
+    const tagStr = bm.tags.length > 0 ? ` #${bm.tags.slice(0, 6).join(' #')}` : '';
+    const titleStr = bm.title.replace(/\s+/g, ' ').trim().slice(0, 110);
+    return `[${i + 1}] ${titleStr} (${bm.domain})${tagStr}${snippetSource ? ` | ${snippetSource}` : ''}`;
+  });
+
+  const isEn = lang === 'en';
+  const systemPrompt = [
+    'You are a semantic search engine for a personal bookmark library.',
+    'Find bookmarks from the numbered catalog that match the user query by meaning, topic, synonyms, Russian/English equivalents, or intent — not only exact words.',
+    'Respect any negative/exclusion words in the query strictly (if the user says except/without X, NEVER include X).',
+    'Respond ONLY with a valid JSON object (no markdown fences, no commentary outside JSON):',
+    isEn
+      ? '{"matches": [{"idx": 1, "reason": "brief 3-7 word explanation in English"}]}'
+      : '{"matches": [{"idx": 1, "reason": "краткое пояснение 3-7 слов на русском"}]}',
+    'Rules:',
+    '- Order matches from most relevant to least relevant.',
+    '- Include only genuinely relevant bookmarks (up to 20). If nothing fits, return {"matches": []}.',
+    '- "idx" MUST be an integer index from the catalog.',
+    isEn
+      ? '- Keep "reason" concise in English (max 70 chars).'
+      : '- Keep "reason" concise in Russian (max 70 chars).',
+  ].join('\n');
+
+  const userPrompt = `User search query: ${cleanQuery}\n\nBookmarks catalog (${candidates.length} items):\n${catalogLines.join('\n')}`;
+
+  let finalModel = aiPlanResult?.model || getAiStatus().model;
+  let extracted: { matchedIds: string[]; reasons: Record<string, string>; parsedSuccessfully: boolean } | null = null;
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const messages: Array<{ role: 'system' | 'user'; content: string }> = [
+        { role: 'system', content: systemPrompt },
+        {
+          role: 'user',
+          content:
+            attempt === 0
+              ? userPrompt
+              : `${userPrompt}\n\nIMPORTANT: Return ONLY strict valid JSON matching {"matches": [{"idx": 1, "reason": "..."}]} or {"matches": []}. No markdown, no extra text.`,
+        },
+      ];
+      const { content, model } = await callOpenAiCompatibleChat(messages, 2400, 42_000, {
+        fallbackToReasoningIfJson: true,
+      });
+      finalModel = model;
+      const attemptParsed = extractSmartSearchMatchesFromContent(content, candidates);
+      if (attemptParsed.parsedSuccessfully) {
+        extracted = attemptParsed;
+        break;
+      }
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : '';
+      // Do not retry fatal config or HTTP auth/4xx errors
+      if (msg.includes('AI_API_URL') || msg.includes('HTTP 401') || msg.includes('HTTP 403')) {
+        throw err;
+      }
+    }
+  }
+
+  if (extracted && extracted.parsedSuccessfully) {
+    return {
+      matchedIds: extracted.matchedIds,
+      reasons: extracted.reasons,
+      model: finalModel,
+      scannedCount: candidates.length,
+    };
+  }
+
+  // Deterministic keyword fallback if model returned non-JSON or exhausted tokens twice
+  const positiveTokens = topicQuery
+    .toLowerCase()
+    .split(/[\s,.;:!?()[\]{}"'`/\\-]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !SEARCH_STOPWORDS.has(t));
+
+  if (positiveTokens.length > 0) {
+    const kwMatched: string[] = [];
+    const reasons: Record<string, string> = {};
+    for (const bm of candidates) {
+      const hay = `${bm.title} ${bm.domain} ${bm.tags.join(' ')} ${bm.excerpt} ${bm.note}`.toLowerCase();
+      if (positiveTokens.some((t) => hay.includes(t))) {
+        kwMatched.push(bm.id);
+        reasons[bm.id] = isEn ? 'Keyword match' : 'Совпадение по ключевым словам';
+        if (kwMatched.length >= 20) break;
+      }
+    }
+    return {
+      matchedIds: kwMatched,
+      reasons,
+      model: finalModel,
+      scannedCount: candidates.length,
+    };
+  }
+
+  if (lastError instanceof Error) {
+    throw lastError;
   }
 
   return {
-    matchedIds,
-    reasons,
-    model,
+    matchedIds: [],
+    reasons: {},
+    model: finalModel,
     scannedCount: candidates.length,
   };
 }

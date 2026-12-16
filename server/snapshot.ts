@@ -11,6 +11,15 @@ import {
   formatScrapeError,
   isBotChallengePage,
 } from './scraper.ts';
+import {
+  extractFallbackStructuredFromHtml,
+  fetchNotionStructuredData,
+  fetchRedditStructuredData,
+  isLoadingShellHtml,
+  isNotionUrl,
+  isRedditUrl,
+  type SpecialPageExtract,
+} from './specialSnapshots.ts';
 import type { ArticleBlock, BookmarkRecord } from './types.ts';
 import { isYouTubeUrl, scrapeYouTubeArticleForPdf } from './youtube.ts';
 
@@ -530,6 +539,9 @@ const KNOWN_OVERLAY_SELECTORS = [
 const COOKIE_AD_ATTR_RE =
   /\b(cookie[-_ ]?(banner|consent|notice|modal|popup|overlay|wall|dialog|bar)|gdpr[-_ ]?(banner|modal|overlay|popup)|onetrust|cybot|didomi|quantcast|consent[-_ ]?(modal|banner|overlay|popup|wall)|ad[-_ ]?(slot|banner|overlay|popup)|paywall[-_ ]?(modal|overlay|backdrop))\b/i;
 
+const LOADING_SCREEN_ATTR_RE =
+  /\b(pre[-_]?load(?:er|ing)?|page[-_]?load(?:er|ing)?|splash[-_]?(?:screen|overlay)?|load(?:ing)?[-_]?(?:screen|overlay|backdrop|mask|curtain|spinner)|initial[-_]?loader|app[-_]?loader|nuxt-loading)\b/i;
+
 const ACTIVE_DROP_SELECTORS = [
   'script',
   'iframe',
@@ -554,6 +566,11 @@ const ACTIVE_DROP_SELECTORS = [
 
 const ARCHIVE_RESET_CSS = `
 /* Dropkeep SingleFile Archive Cleanup */
+html, body {
+  opacity: 1 !important;
+  visibility: visible !important;
+  overflow: auto !important;
+}
 #onetrust-consent-sdk,
 #CybotCookiebotDialog,
 #CybotCookiebotDialogBodyUnderlay,
@@ -659,20 +676,34 @@ async function archiveFullWebPageHtml(
     if (tag === 'main' || tag === 'article' || tag === 'body' || tag === 'html') return;
     const $el = $(node);
     const idAndClass = `${$el.attr('id') || ''} ${$el.attr('class') || ''}`;
-    if (!idAndClass.trim() || !COOKIE_AD_ATTR_RE.test(idAndClass)) return;
+    if (!idAndClass.trim()) return;
     const textLen = $el.text().trim().length;
-    if (textLen < 2200 && $el.find('article, main').length === 0) {
-      $el.remove();
+    if (COOKIE_AD_ATTR_RE.test(idAndClass)) {
+      if (textLen < 2200 && $el.find('article, main').length === 0) {
+        $el.remove();
+      }
+      return;
+    }
+    if (LOADING_SCREEN_ATTR_RE.test(idAndClass)) {
+      if (textLen < 450 && $el.find('article, main, h1').length === 0 && $el.find('p').length <= 1) {
+        $el.remove();
+      }
     }
   });
 
-  // Unlock scroll if cookie modal left inline overflow:hidden on html/body
-  for (const rootSel of ['html', 'body']) {
+  // Unlock scroll and strip pre-hydration hidden cloaks left over after removing JS
+  for (const rootSel of ['html', 'body', 'main', '#__next', '#__nuxt', '#app', '#root']) {
     const $root = $(rootSel);
+    if (!$root.length) continue;
     const st = $root.attr('style');
-    if (st && /overflow\s*:\s*hidden/i.test(st)) {
-      $root.attr('style', st.replace(/overflow(?:-[xy])?\s*:\s*hidden\s*(!important)?\s*;?/gi, ''));
+    if (st) {
+      const cleanedStyle = st
+        .replace(/overflow(?:-[xy])?\s*:\s*hidden\s*(!important)?\s*;?/gi, '')
+        .replace(/opacity\s*:\s*0(?:\.0+)?\s*(!important)?\s*;?/gi, '')
+        .replace(/visibility\s*:\s*hidden\s*(!important)?\s*;?/gi, '');
+      $root.attr('style', cleanedStyle);
     }
+    $root.removeAttr('hidden');
   }
 
   // 4. Sanitize inline <svg> elements (strip scripts/foreignObject/animations while keeping vectors!)
@@ -1091,6 +1122,99 @@ pre { padding:14px; border-radius:8px; background:var(--dk-code-bg); overflow-x:
 </html>`;
 }
 
+async function buildSpecialExtractArchiveDocument(
+  extract: SpecialPageExtract,
+  createdAt: string
+): Promise<string> {
+  const safeHref =
+    extract.url.startsWith('http://') || extract.url.startsWith('https://') ? extract.url : '';
+  const allImgs = Array.from(
+    new Set([extract.cover, ...extract.imageUrls].filter((u) => /^https?:\/\//i.test(u)))
+  );
+  const inlinedMap = allImgs.length
+    ? await inlineRemoteImages(allImgs, extract.url)
+    : new Map<string, string>();
+
+  let bodyHtml = extract.bodyHtml;
+  if (inlinedMap.size > 0) {
+    const $body = cheerio.load(`<div id="dk-root">${bodyHtml}</div>`, null, false);
+    $body('img').each((_, node) => {
+      const src = $body(node).attr('src') || '';
+      const dataUri = inlinedMap.get(src);
+      if (dataUri) {
+        $body(node).attr('src', dataUri);
+      }
+    });
+    bodyHtml = $body('#dk-root').html() || bodyHtml;
+  }
+
+  const coverDataUri = extract.cover ? inlinedMap.get(extract.cover) || extract.cover : '';
+
+  return `<!doctype html>
+<html lang="ru" data-dk-snapshot="special-${escapeHtml(extract.source)}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="dropkeep-archived-url" content="${escapeHtml(extract.url)}" />
+<meta name="dropkeep-archived-at" content="${escapeHtml(createdAt)}" />
+<title>${escapeHtml(extract.title)}</title>
+<style>
+:root { --dk-bg:#ffffff; --dk-surface:#f6f7f9; --dk-border:#e4e7ec; --dk-text:#1c2026; --dk-muted:#5d6673; --dk-accent:#0b72e7; --dk-code-bg:#f1f4f8; --dk-font-scale:1; }
+@media (prefers-color-scheme: dark) {
+  :root { --dk-bg:#191a1e; --dk-surface:#22242a; --dk-border:#32353e; --dk-text:#e6e8ec; --dk-muted:#9aa1ad; --dk-accent:#58a6ff; --dk-code-bg:#23262e; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--dk-bg); color:var(--dk-text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:calc(16px * var(--dk-font-scale)); line-height:1.7; }
+main { max-width:800px; margin:0 auto; padding:28px 22px 64px; }
+.dk-hero-cover { width:100%; max-height:260px; object-fit:cover; border-radius:10px; margin:0 0 20px; display:block; }
+h1 { margin:0 0 10px; font-size:1.85em; line-height:1.25; }
+h2 { margin:1.5em 0 0.6em; font-size:1.32em; line-height:1.3; }
+h3 { margin:1.25em 0 0.5em; font-size:1.12em; }
+.dk-meta { font-size:0.86em; color:var(--dk-muted); margin-bottom:22px; word-break:break-all; }
+.dk-meta a, a { color:var(--dk-accent); }
+p { margin:0 0 0.95em; }
+blockquote { margin:14px 0; padding:4px 0 4px 14px; border-left:3px solid var(--dk-accent); color:var(--dk-muted); }
+pre { padding:14px; border-radius:8px; background:var(--dk-code-bg); overflow-x:auto; font-size:0.86em; position:relative; }
+code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--dk-code-bg); padding:1px 5px; border-radius:4px; font-size:0.9em; }
+pre code { background:none; padding:0; }
+.dk-code-lang { font-size:0.75em; text-transform:uppercase; color:var(--dk-muted); margin-bottom:6px; }
+hr { border:0; border-top:1px solid var(--dk-border); margin:20px 0; }
+.dk-media { margin:16px 0; }
+.dk-media img { max-width:100%; height:auto; border-radius:8px; display:block; }
+.dk-media figcaption { font-size:0.85em; color:var(--dk-muted); margin-top:6px; }
+.dk-callout { display:flex; gap:10px; padding:12px 14px; border-radius:8px; background:var(--dk-surface); border:1px solid var(--dk-border); margin:12px 0; }
+.dk-callout-icon { font-size:1.15em; line-height:1.4; }
+.dk-callout-body { flex:1; min-width:0; }
+.dk-todo { display:flex; align-items:flex-start; gap:9px; margin:6px 0; }
+.dk-todo-box { width:17px; height:17px; margin-top:4px; border:1.5px solid var(--dk-muted); border-radius:4px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; flex-shrink:0; }
+.dk-todo-box.checked { background:var(--dk-accent); border-color:var(--dk-accent); color:#fff; }
+.dk-done { text-decoration:line-through; color:var(--dk-muted); }
+.dk-indent { padding-left:20px; }
+.dk-ul, .dk-ol { margin:4px 0 8px; padding-left:22px; }
+.dk-bookmark-card { display:flex; flex-direction:column; gap:3px; padding:11px 14px; border:1px solid var(--dk-border); border-radius:8px; background:var(--dk-surface); text-decoration:none; margin:10px 0; }
+.dk-bookmark-card small { color:var(--dk-muted); font-size:0.8em; word-break:break-all; }
+.dk-subpage { padding:8px 12px; border-radius:7px; background:var(--dk-surface); margin:6px 0; }
+.dk-table { width:100%; border-collapse:collapse; margin:14px 0; font-size:0.92em; }
+.dk-table td { border:1px solid var(--dk-border); padding:7px 10px; vertical-align:top; }
+.dk-ext-link { padding:10px 12px; border-radius:8px; background:var(--dk-surface); border:1px solid var(--dk-border); margin-bottom:16px; word-break:break-all; }
+.dk-comments { margin-top:28px; padding-top:16px; border-top:1px solid var(--dk-border); }
+.dk-comment { padding:10px 12px; border-left:2px solid var(--dk-border); margin:10px 0; }
+.dk-comment-meta { font-size:0.84em; color:var(--dk-muted); margin-bottom:4px; }
+.dk-feed-item { padding:14px 0; border-bottom:1px solid var(--dk-border); }
+.dk-feed-item h3 { margin:0 0 4px; }
+</style>
+</head>
+<body>
+<main>
+  ${coverDataUri && extract.source === 'notion' ? `<img class="dk-hero-cover" src="${escapeHtml(coverDataUri)}" alt="" />` : ''}
+  <h1>${escapeHtml(extract.title)}</h1>
+  <div class="dk-meta">${extract.byline ? `${escapeHtml(extract.byline)} · ` : ''}${safeHref ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeHref)}</a>` : ''}</div>
+  ${bodyHtml}
+</main>
+</body>
+</html>`;
+}
+
 /**
  * Generates a SingleFile / Wayback-style complete offline HTML webpage copy
  * (full original layout + inlined CSS stylesheets + embedded images & icons + zero scripts/cookie banners).
@@ -1156,38 +1280,106 @@ export async function generateBookmarkPdfSnapshot(
     });
   } else {
     let fetchErrorReason = '';
-    try {
-      const page = await fetchRawHtmlSafe(bookmark.url);
-      baseUrl = page.finalUrl;
 
-      if (page.status >= 400) {
-        fetchErrorReason = `Сайт вернул HTTP ${page.status}`;
-      } else if (
-        !page.contentType.toLowerCase().includes('text/html') &&
-        !page.contentType.toLowerCase().includes('application/xhtml')
-      ) {
-        fetchErrorReason = `Страница вернула не-HTML контент (${page.contentType.split(';')[0] || 'unknown'})`;
-      } else {
-        const $check = cheerio.load(page.body.slice(0, 8000));
-        const checkTitle = ($check('title').first().text() || '').trim();
-        if (isBotChallengePage(page.status, checkTitle, page.body.slice(0, 4000), page.headers)) {
-          fetchErrorReason = 'Сайт показал защиту от ботов (Cloudflare / WAF)';
-        } else {
-          if (!readerContent || readerContent.trim().length < 200) {
-            const extracted = extractReaderTextQuick(page.body, page.finalUrl);
-            if (extracted.text.length > readerContent.length) {
-              readerContent = extracted.text;
-            }
-          }
-          finalHtml = await archiveFullWebPageHtml(page.body, page.finalUrl, {
-            createdAt,
-            originalUrl: bookmark.url,
-            titleFallback: bookmark.title || bookmark.domain || bookmark.url,
-          });
+    // Try dedicated extractors first for Notion & Reddit (which ship empty JS loading shells or block standard HTML fetch)
+    if (isNotionUrl(bookmark.url)) {
+      const notion = await fetchNotionStructuredData(bookmark.url);
+      if (notion) {
+        if (notion.readerContent.length > readerContent.length) {
+          readerContent = notion.readerContent;
         }
+        finalHtml = await buildSpecialExtractArchiveDocument(notion, createdAt);
       }
-    } catch (err) {
-      fetchErrorReason = formatScrapeError(err);
+    } else if (isRedditUrl(bookmark.url)) {
+      const reddit = await fetchRedditStructuredData(bookmark.url);
+      if (reddit) {
+        if (reddit.readerContent.length > readerContent.length) {
+          readerContent = reddit.readerContent;
+        }
+        finalHtml = await buildSpecialExtractArchiveDocument(reddit, createdAt);
+      }
+    }
+
+    if (!finalHtml) {
+      try {
+        // For Reddit if JSON API was unavailable, prefer old.reddit.com SSR HTML over shreddit JS shell
+        let targetFetchUrl = bookmark.url;
+        if (isRedditUrl(bookmark.url)) {
+          try {
+            const u = new URL(bookmark.url);
+            if (u.hostname.endsWith('reddit.com')) {
+              u.hostname = 'old.reddit.com';
+              targetFetchUrl = u.toString();
+            }
+          } catch {
+            // keep original URL
+          }
+        }
+
+        const page = await fetchRawHtmlSafe(targetFetchUrl);
+        baseUrl = page.finalUrl;
+
+        if (page.status >= 400) {
+          fetchErrorReason = `Сайт вернул HTTP ${page.status}`;
+        } else if (
+          !page.contentType.toLowerCase().includes('text/html') &&
+          !page.contentType.toLowerCase().includes('application/xhtml')
+        ) {
+          fetchErrorReason = `Страница вернула не-HTML контент (${page.contentType.split(';')[0] || 'unknown'})`;
+        } else {
+          const $check = cheerio.load(page.body.slice(0, 8000));
+          const checkTitle = ($check('title').first().text() || '').trim();
+          if (isBotChallengePage(page.status, checkTitle, page.body.slice(0, 4000), page.headers)) {
+            fetchErrorReason = 'Сайт показал защиту от ботов (Cloudflare / WAF)';
+          } else if (page.body.includes('notion-app')) {
+            const notion = await fetchNotionStructuredData(page.finalUrl.toString(), page.body);
+            if (notion) {
+              if (notion.readerContent.length > readerContent.length) {
+                readerContent = notion.readerContent;
+              }
+              finalHtml = await buildSpecialExtractArchiveDocument(notion, createdAt);
+            } else {
+              fetchErrorReason = 'Публичная страница Notion требует выполнения JavaScript или авторизации';
+            }
+          } else if (isLoadingShellHtml(page.body)) {
+            const spaFallback = extractFallbackStructuredFromHtml(page.body, page.finalUrl);
+            if (spaFallback.readerContent.length > readerContent.length) {
+              readerContent = spaFallback.readerContent;
+            }
+            const coverToUse = bookmark.cover || spaFallback.cover;
+            const coverMap =
+              coverToUse && /^https?:\/\//i.test(coverToUse)
+                ? await inlineRemoteImages([coverToUse], page.finalUrl.href)
+                : new Map<string, string>();
+            finalHtml = buildFallbackArchiveDocument({
+              title: spaFallback.title || bookmark.title || bookmark.domain || bookmark.url,
+              url: bookmark.url,
+              domain: bookmark.domain,
+              excerpt: spaFallback.excerpt || bookmark.excerpt || '',
+              createdAt,
+              notice:
+                'Сайт отдаёт пустой экран загрузки без JavaScript (SPA). Сохранены извлечённые данные; чтобы сохранить полную интерактивную версию страницы, используйте расширение Dropkeep в браузере.',
+              blocks: spaFallback.blocks.length ? spaFallback.blocks : undefined,
+              readerContent,
+              coverDataUri: coverMap.get(coverToUse) || '',
+            });
+          } else {
+            if (!readerContent || readerContent.trim().length < 200) {
+              const extracted = extractReaderTextQuick(page.body, page.finalUrl);
+              if (extracted.text.length > readerContent.length) {
+                readerContent = extracted.text;
+              }
+            }
+            finalHtml = await archiveFullWebPageHtml(page.body, page.finalUrl, {
+              createdAt,
+              originalUrl: bookmark.url,
+              titleFallback: bookmark.title || bookmark.domain || bookmark.url,
+            });
+          }
+        }
+      } catch (err) {
+        fetchErrorReason = formatScrapeError(err);
+      }
     }
 
     if (!finalHtml) {

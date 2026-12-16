@@ -64,6 +64,7 @@ export const BookmarkCover = memo(function BookmarkCover({
           alt={title}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={() => setFailedCover(cover)}
           className={`w-full ${naturalAspect ? 'h-auto block' : 'h-full object-cover'} transition-transform duration-200 ease-out group-hover:scale-[1.02]`}
         />
@@ -82,7 +83,7 @@ export const BookmarkCover = memo(function BookmarkCover({
       >
         <div className="relative flex flex-col items-center justify-center gap-1.5 px-3 text-center">
           <div
-            className={`rounded-xl bg-white/75 dark:bg-black/20 backdrop-blur-[2px] border border-white/60 dark:border-white/10 flex items-center justify-center ${
+            className={`rounded-xl bg-white/85 dark:bg-black/30 border border-white/60 dark:border-white/10 flex items-center justify-center ${
               compact ? 'w-8 h-8' : 'w-10 h-10'
             }`}
           >

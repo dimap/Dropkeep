@@ -90,3 +90,36 @@ html.font-large .dk-nav-item {
   font-size: 14.5px !important;
 }
 
+/* Zero-lag sidebar & right-panel drag resizing */
+html[data-panel-resizing="true"] main,
+html[data-panel-resizing="true"] .dk-sidebar,
+html[data-panel-resizing="true"] .dk-right-panel {
+  pointer-events: none !important;
+}
+
+html[data-panel-resizing="true"] .dk-sidebar,
+html[data-panel-resizing="true"] .dk-right-panel,
+html[data-panel-resizing="true"] .dk-card,
+html[data-panel-resizing="true"] .dk-list-row,
+html[data-panel-resizing="true"] .dk-headline-row {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+
+.dk-card {
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 290px;
+}
+
+.dk-list-row {
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+}
+
+.dk-headline-row {
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+}

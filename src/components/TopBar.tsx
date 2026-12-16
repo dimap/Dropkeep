@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   CheckSquare,
@@ -81,6 +81,20 @@ const SEARCH_HINTS = [
   { token: 'domain:github.com', descRu: 'Поиск по сайту', descEn: 'Filter by domain' },
 ];
 
+function matchesOperatorHintPrefix(token: string, query: string): boolean {
+  const lower = token.toLowerCase();
+  const colonIdx = lower.indexOf(':');
+  const ns = colonIdx !== -1 ? lower.slice(0, colonIdx) : lower;
+  // Require 2+ chars for "is" and 3+ chars for "type"/"domain" so words like "docker" or "table" don't trigger hints
+  const minPrefixLen = ns.length <= 2 ? 2 : 3;
+  if (query.length < minPrefixLen) return false;
+  if (lower.startsWith(query)) return true;
+  if (colonIdx !== -1 && query.startsWith(`${ns}:`)) {
+    return ns === 'domain' || lower.startsWith(query);
+  }
+  return false;
+}
+
 export function TopBar({
   title,
   count,
@@ -141,8 +155,34 @@ export function TopBar({
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [addMenuOpen]);
 
-  const appendSearchToken = (token: string) => {
-    const next = search.trim() ? `${search.trim()} ${token} ` : `${token} `;
+  const trimmedSearch = search.trim();
+  const endsWithSpace = /\s$/.test(search);
+  const rawActiveToken = trimmedSearch && !endsWithSpace ? (search.split(/\s+/).pop() || '') : '';
+  const isNegatedToken = rawActiveToken.startsWith('-') && rawActiveToken.length > 1;
+  const activeOperatorQuery = (isNegatedToken ? rawActiveToken.slice(1) : rawActiveToken).toLowerCase();
+
+  const matchingSearchHints = useMemo(() => {
+    if (!trimmedSearch) return SEARCH_HINTS;
+    if (!activeOperatorQuery) return [];
+    return SEARCH_HINTS.filter((hint) => matchesOperatorHintPrefix(hint.token, activeOperatorQuery));
+  }, [trimmedSearch, activeOperatorQuery]);
+
+  const showSearchPopover =
+    searchFocused &&
+    (smartSearchMode
+      ? !trimmedSearch
+      : !trimmedSearch || matchingSearchHints.length > 0);
+
+  const applySearchHint = (token: string) => {
+    const resolved = isNegatedToken ? `-${token}` : token;
+    let next: string;
+    if (!trimmedSearch) {
+      next = `${resolved} `;
+    } else if (!endsWithSpace && activeOperatorQuery) {
+      next = search.replace(/\S+$/, `${resolved} `);
+    } else {
+      next = `${trimmedSearch} ${resolved} `;
+    }
     onSearchChange(next);
     inputRef.current?.focus();
   };
@@ -306,10 +346,10 @@ export function TopBar({
           )}
         </div>
 
-        {/* Raindrop-style search operators popover */}
-        {searchFocused && (
+        {/* Raindrop-style search operators popover (shown on empty focus or while typing an operator prefix) */}
+        {showSearchPopover && (
           <div className="absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg bg-white dark:bg-[#26282C] border border-[#E6E8EC] dark:border-[#34373E] shadow-lg py-2 px-2 z-30">
-            {aiConfigured && (
+            {aiConfigured && !trimmedSearch && (
               <div className="pb-1.5 mb-1.5 border-b border-[#ECEEF2] dark:border-[#34373E]">
                 <button
                   type="button"
@@ -339,23 +379,25 @@ export function TopBar({
               </div>
             )}
 
-            {!smartSearchMode && (
+            {!smartSearchMode && matchingSearchHints.length > 0 && (
               <>
                 <div className="px-2 pb-1.5 text-[11px] font-medium text-[#8B929E]">
                   {tr('Операторы быстрого поиска', 'Quick search operators')}
                 </div>
                 <div className="space-y-0.5">
-                  {SEARCH_HINTS.map((hint) => (
+                  {matchingSearchHints.map((hint) => (
                     <button
                       key={hint.token}
                       type="button"
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        appendSearchToken(hint.token);
+                        applySearchHint(hint.token);
                       }}
                       className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] hover:bg-[#F4F5F7] dark:hover:bg-[#32353B] text-left transition-colors"
                     >
-                      <span className="font-mono text-[#0B72E7] dark:text-[#58A6FF]">{hint.token}</span>
+                      <span className="font-mono text-[#0B72E7] dark:text-[#58A6FF]">
+                        {isNegatedToken ? `-${hint.token}` : hint.token}
+                      </span>
                       <span className="text-[#5F6672] dark:text-[#A1A7B3]">
                         {lang === 'en' ? hint.descEn : hint.descRu}
                       </span>
@@ -365,7 +407,7 @@ export function TopBar({
               </>
             )}
 
-            {smartSearchMode && aiConfigured && (
+            {smartSearchMode && aiConfigured && !trimmedSearch && (
               <div className="px-2 py-1 text-[11.5px] text-[#5F6672] dark:text-[#A1A7B3] leading-relaxed">
                 {tr(
                   'Опишите своими словами, что ищете — например: «статья про бэкапы Docker» или «настройка HTTPS без проброса портов», и нажмите Enter.',

@@ -15,7 +15,7 @@ const PREFERENCES_STORAGE_KEY = 'dropkeep_preferences';
 const CONTEXT_VIEW_STORAGE_KEY = 'dropkeep_view_settings_by_context';
 const MAX_STORED_VIEW_CONTEXTS = 500;
 
-const VALID_THEMES: AppTheme[] = ['light', 'dark', 'dark-sidebar', 'sepia'];
+const VALID_THEMES: AppTheme[] = ['system', 'light', 'dark', 'dark-sidebar', 'sepia'];
 const VALID_COVER_STYLES: FallbackCoverStyle[] = ['minimal', 'soft-tint', 'monochrome', 'paper', 'dots'];
 const VALID_VIEW_MODES: ViewMode[] = ['list', 'grid', 'headlines', 'masonry'];
 const VALID_CLICK_ACTIONS: BookmarkClickAction[] = ['new_tab', 'same_tab', 'inspector'];
@@ -41,7 +41,7 @@ export interface ContextViewSettings {
 export type ContextViewSettingsMap = Record<string, ContextViewSettings>;
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
-  theme: 'light',
+  theme: 'system',
   fallbackCoverStyle: 'minimal',
   largeFont: false,
   defaultViewMode: 'grid',
@@ -54,15 +54,14 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 };
 
 function detectDefaultTheme(): AppTheme {
-  if (typeof window === 'undefined') return 'light';
+  if (typeof window === 'undefined') return 'system';
   try {
     const legacy = window.localStorage.getItem('dropkeep_theme');
-    if (legacy === 'dark' || legacy === 'light') return legacy;
-    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
+    if (legacy === 'system' || legacy === 'dark' || legacy === 'light') return legacy;
   } catch {
     // ignore storage errors
   }
-  return 'light';
+  return 'system';
 }
 
 function detectLegacyViewMode(): ViewMode {
@@ -137,7 +136,10 @@ export function savePreferences(prefs: AppPreferences): void {
   try {
     window.localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(prefs));
     // Keep legacy theme key synced for clean fallback compatibility
-    window.localStorage.setItem('dropkeep_theme', prefs.theme === 'dark' ? 'dark' : 'light');
+    window.localStorage.setItem(
+      'dropkeep_theme',
+      prefs.theme === 'system' ? 'system' : prefs.theme === 'dark' ? 'dark' : 'light'
+    );
   } catch {
     // ignore storage errors
   }

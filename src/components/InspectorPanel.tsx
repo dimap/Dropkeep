@@ -44,6 +44,7 @@ import type {
   LinkCheckData,
   TagCount,
   TodoItem,
+  TodoPriority,
 } from '../types';
 import {
   formatBytes,
@@ -182,6 +183,7 @@ export function InspectorPanel({
 }: InspectorPanelProps) {
   const { isEn, tr } = useI18n();
   const isDesktop = useIsDesktopViewport(1024);
+  const asideRef = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<'edit' | 'reader'>('edit');
   const [title, setTitle] = useState(bookmark.title);
   const [excerpt, setExcerpt] = useState(bookmark.excerpt);
@@ -234,6 +236,8 @@ export function InspectorPanel({
   const [hlNote, setHlNote] = useState('');
   const [hlColor, setHlColor] = useState<HighlightColor>('yellow');
   const [addingHl, setAddingHl] = useState(false);
+  const [quickTodoText, setQuickTodoText] = useState('');
+  const [quickTodoPriority, setQuickTodoPriority] = useState<TodoPriority>('medium');
 
   const prevBookmarkIdRef = useRef<string | null>(null);
   const prevBookmarkRef = useRef<Bookmark | null>(null);
@@ -261,6 +265,8 @@ export function InspectorPanel({
         setTab('edit');
       }
       setTagInput('');
+      setQuickTodoText('');
+      setQuickTodoPriority('medium');
       setError('');
       setAiNote('');
       setSummaryCopied(false);
@@ -354,6 +360,30 @@ export function InspectorPanel({
     const next = current.map((item) =>
       item.id === itemId ? { ...item, progress: item.progress >= 100 ? 0 : 100 } : item
     );
+    if (onUpdateTodoItems) {
+      onUpdateTodoItems(bookmark, next);
+    } else {
+      api
+        .updateBookmark(bookmark.id, { todo_items: next })
+        .then(onUpdated)
+        .catch(() => {});
+    }
+  };
+
+  const handleQuickAddPreviewTodo = () => {
+    const cleanText = quickTodoText.replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (!isTodo || bookmark.is_trashed || !cleanText) return;
+    const nextItem: TodoItem = {
+      id:
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `todo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      text: cleanText,
+      progress: 0,
+      priority: quickTodoPriority,
+    };
+    const next = [...(bookmark.todo_items || []), nextItem];
+    setQuickTodoText('');
     if (onUpdateTodoItems) {
       onUpdateTodoItems(bookmark, next);
     } else {
@@ -790,10 +820,51 @@ export function InspectorPanel({
                   ) : (
                     <p className="text-[13.5px] italic text-[#7A828F] dark:text-[#8E96A4]">
                       {tr(
-                        'В этом списке пока нет задач — нажмите «Редактировать», чтобы добавить их.',
-                        'No tasks in this list yet — click "Edit" to add them.'
+                        'В этом списке пока нет задач — добавьте первый пункт ниже.',
+                        'No tasks in this list yet — add your first item below.'
                       )}
                     </p>
+                  )}
+
+                  {!bookmark.is_trashed && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleQuickAddPreviewTodo();
+                      }}
+                      className="flex items-center gap-2 pt-1"
+                    >
+                      <input
+                        type="text"
+                        value={quickTodoText}
+                        onChange={(e) => setQuickTodoText(e.target.value)}
+                        placeholder={tr('Быстро добавить пункт...', 'Quick-add a task...')}
+                        maxLength={400}
+                        className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[13px] bg-white/85 dark:bg-[#1E2024]/85 border border-black/12 dark:border-white/15 text-[#181A1F] dark:text-[#F1F3F5] placeholder:text-[#8B929E] focus:outline-none focus:ring-1 focus:ring-[#0B72E7]"
+                      />
+                      <select
+                        aria-label={tr('Приоритет задачи', 'Task priority')}
+                        value={quickTodoPriority}
+                        onChange={(e) => setQuickTodoPriority(e.target.value as TodoPriority)}
+                        className="h-9 px-2 rounded-lg text-[12px] bg-white/85 dark:bg-[#1E2024]/85 border border-black/12 dark:border-white/15 text-[#374151] dark:text-[#D3D7DF] focus:outline-none focus:ring-1 focus:ring-[#0B72E7] cursor-pointer"
+                      >
+                        {(Object.keys(TODO_PRIORITY_META) as TodoPriority[]).map((p) => (
+                          <option key={p} value={p}>
+                            {isEn ? TODO_PRIORITY_META[p].labelEn : TODO_PRIORITY_META[p].label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={!quickTodoText.trim()}
+                        aria-label={tr('Добавить задачу', 'Add task')}
+                        title={tr('Добавить задачу', 'Add task')}
+                        className="h-9 px-3 rounded-lg bg-[#0B72E7] hover:bg-[#0960C5] disabled:opacity-45 text-white text-[12.5px] font-medium inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer disabled:cursor-default"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span className="hidden sm:inline">{tr('Добавить', 'Add')}</span>
+                      </button>
+                    </form>
                   )}
                 </div>
               )}
@@ -864,8 +935,9 @@ export function InspectorPanel({
 
   return (
     <aside
+      ref={asideRef}
       style={isDesktop ? { width: `${panelWidth}px`, maxWidth: 'calc(100vw - 320px)' } : undefined}
-      className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32] shadow-xl lg:shadow-none"
+      className="dk-right-panel fixed inset-y-0 right-0 z-30 w-full max-w-[400px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32] shadow-xl lg:shadow-none"
     >
       {onResizePanel && onResetPanelWidth && (
         <PanelResizeHandle
@@ -873,6 +945,7 @@ export function InspectorPanel({
           width={panelWidth}
           minWidth={minPanelWidth}
           maxWidth={maxPanelWidth}
+          targetRef={asideRef}
           onResize={onResizePanel}
           onReset={onResetPanelWidth}
         />

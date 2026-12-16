@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type DragEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -101,6 +101,7 @@ export const Sidebar = memo(function Sidebar({
 }: SidebarProps) {
   const { tr } = useI18n();
   const isDesktop = useIsDesktopViewport(1024);
+  const asideRef = useRef<HTMLElement>(null);
   const [sidebarState, setSidebarState] = useState<{
     collectionsOpen: boolean;
     filtersOpen: boolean;
@@ -358,6 +359,7 @@ export const Sidebar = memo(function Sidebar({
 
   const sidebarContent = (
     <aside
+      ref={asideRef}
       style={isDesktop ? { width: `${sidebarWidth}px`, maxWidth: '45vw' } : undefined}
       className={`${
         darkSidebar ? 'dark ' : ''
@@ -368,6 +370,7 @@ export const Sidebar = memo(function Sidebar({
         width={sidebarWidth}
         minWidth={minSidebarWidth}
         maxWidth={maxSidebarWidth}
+        targetRef={asideRef}
         onResize={onResizeSidebar}
         onReset={onResetSidebarWidth}
       />

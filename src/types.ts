@@ -23,7 +23,7 @@ export interface DisplayFields {
   info: boolean;
 }
 
-export type AppTheme = 'light' | 'dark' | 'dark-sidebar' | 'sepia';
+export type AppTheme = 'system' | 'light' | 'dark' | 'dark-sidebar' | 'sepia';
 export type FallbackCoverStyle = 'minimal' | 'soft-tint' | 'monochrome' | 'paper' | 'dots';
 export type BookmarkClickAction = 'new_tab' | 'same_tab' | 'inspector';
 export type TagSortMode = 'name' | 'count';

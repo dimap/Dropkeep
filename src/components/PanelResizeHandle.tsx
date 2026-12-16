@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { trStatic } from '../i18n';
 
 export function useIsDesktopViewport(minWidth = 1024): boolean {
@@ -71,6 +71,7 @@ interface PanelResizeHandleProps {
   width: number;
   minWidth: number;
   maxWidth: number;
+  targetRef?: RefObject<HTMLElement | null>;
   onResize: (nextWidth: number) => void;
   onReset: () => void;
   label?: string;
@@ -81,6 +82,7 @@ export function PanelResizeHandle({
   width,
   minWidth,
   maxWidth,
+  targetRef,
   onResize,
   onReset,
   label,
@@ -97,32 +99,65 @@ export function PanelResizeHandle({
     if (e.button !== 0) return;
     e.preventDefault();
     const startX = e.clientX;
-    const startWidth = width;
+    const panelEl = targetRef?.current || null;
+    const startWidth = panelEl ? Math.round(panelEl.getBoundingClientRect().width) || width : width;
+    let latestWidth = startWidth;
+    let rafId = 0;
+
     setDragging(true);
+    const root = document.documentElement;
+    root.setAttribute('data-panel-resizing', 'true');
+    window.dispatchEvent(new CustomEvent('dk:panel-resize-start'));
 
     const prevCursor = document.body.style.cursor;
     const prevUserSelect = document.body.style.userSelect;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
 
+    const flushWidth = () => {
+      rafId = 0;
+      if (panelEl) {
+        panelEl.style.width = `${latestWidth}px`;
+      } else {
+        onResize(latestWidth);
+      }
+    };
+
     const onMove = (ev: PointerEvent) => {
       const delta = ev.clientX - startX;
       const rawNext = side === 'left' ? startWidth - delta : startWidth + delta;
-      onResize(clampPanelWidth(rawNext, minWidth, maxWidth));
+      const clamped = clampPanelWidth(rawNext, minWidth, maxWidth);
+      if (clamped === latestWidth) return;
+      latestWidth = clamped;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(flushWidth);
+      }
     };
 
     const onUp = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (panelEl) {
+        panelEl.style.width = `${latestWidth}px`;
+      }
+      root.removeAttribute('data-panel-resizing');
       setDragging(false);
       document.body.style.cursor = prevCursor;
       document.body.style.userSelect = prevUserSelect;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onUp);
+      onResize(latestWidth);
+      window.dispatchEvent(new CustomEvent('dk:panel-resize-end'));
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onUp);
   };
 
   return (

@@ -176,6 +176,15 @@ const THEME_OPTIONS: Array<{
   cardBg: string;
 }> = [
   {
+    id: 'system',
+    label: 'Системная',
+    labelEn: 'System',
+    sidebarBg: '#F1F3F6',
+    sidebarLine: '#C5CCD6',
+    mainBg: '#FFFFFF',
+    cardBg: '#E6E9EF',
+  },
+  {
     id: 'light',
     label: 'Светлая',
     labelEn: 'Light',
@@ -965,7 +974,7 @@ export function SettingsModal({
                           title={label}
                         >
                           <div
-                            className={`w-[68px] h-[48px] rounded-lg overflow-hidden flex border-2 transition-all ${
+                            className={`relative w-[68px] h-[48px] rounded-lg overflow-hidden flex border-2 transition-all ${
                               active
                                 ? 'border-[#0B72E7] ring-2 ring-[#0B72E7]/20'
                                 : 'border-[#D9DDE5] dark:border-[#3A3D46] group-hover:border-[#9CA3AF]'
@@ -1000,6 +1009,20 @@ export function SettingsModal({
                                 />
                               ))}
                             </div>
+                            {opt.id === 'system' && (
+                              <div
+                                aria-hidden="true"
+                                className="absolute inset-0 flex"
+                                style={{ clipPath: 'polygon(56% 0, 100% 0, 100% 100%, 40% 100%)' }}
+                              >
+                                <div className="w-[24px] h-full bg-[#1E2024]" />
+                                <div className="flex-1 h-full p-1.5 grid grid-cols-3 gap-1 content-start bg-[#2A2C32]">
+                                  {Array.from({ length: 6 }).map((_, idx) => (
+                                    <span key={idx} className="h-[9px] rounded-[2px] bg-[#3D414A]" />
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
                           <span
                             className={`text-[11.5px] ${

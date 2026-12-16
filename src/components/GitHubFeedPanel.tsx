@@ -397,6 +397,7 @@ export function GitHubFeedPanel({
 }: GitHubFeedPanelProps) {
   const { lang, tr } = useI18n();
   const isDesktop = useIsDesktopViewport(1024);
+  const asideRef = useRef<HTMLElement>(null);
   const [olderReleasesExpanded, setOlderReleasesExpanded] = useState(false);
 
   useEffect(() => {
@@ -446,14 +447,16 @@ export function GitHubFeedPanel({
 
     return (
       <aside
+        ref={asideRef}
         style={isDesktop ? { width: `${panelWidth}px`, maxWidth: 'calc(100vw - 320px)' } : undefined}
-        className="dk-surface fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]"
+        className="dk-surface dk-right-panel fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]"
       >
         <PanelResizeHandle
           side="left"
           width={panelWidth}
           minWidth={minPanelWidth}
           maxWidth={maxPanelWidth}
+          targetRef={asideRef}
           onResize={onResizePanel}
           onReset={onResetPanelWidth}
         />
@@ -748,14 +751,16 @@ export function GitHubFeedPanel({
 
   return (
     <aside
+      ref={asideRef}
       style={isDesktop ? { width: `${panelWidth}px`, maxWidth: 'calc(100vw - 320px)' } : undefined}
-      className="dk-surface fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]"
+      className="dk-surface dk-right-panel fixed inset-y-0 right-0 z-30 w-full max-w-[440px] lg:relative lg:inset-auto lg:max-w-none lg:shrink-0 h-full flex flex-col bg-white dark:bg-[#1E1F23] border-l border-[#E6E8EC] dark:border-[#2B2D32]"
     >
       <PanelResizeHandle
         side="left"
         width={panelWidth}
         minWidth={minPanelWidth}
         maxWidth={maxPanelWidth}
+        targetRef={asideRef}
         onResize={onResizePanel}
         onReset={onResetPanelWidth}
       />

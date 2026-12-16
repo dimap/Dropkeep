@@ -60,8 +60,8 @@ import { BookmarkCover } from './BookmarkCover';
 import { DuplicatesGroupView } from './DuplicatesGroupView';
 import { useI18n } from '../i18n';
 
-const INITIAL_VISIBLE_COUNT = 60;
-const VISIBLE_BATCH_STEP = 60;
+const INITIAL_VISIBLE_COUNT = 40;
+const VISIBLE_BATCH_STEP = 40;
 
 const GRID_COL_CLASSES: Record<number, string> = {
   0: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4',
@@ -475,14 +475,14 @@ const BookmarkItem = memo(function BookmarkItem({
       return (
         <span
           title={typeLabel}
-          className="absolute bottom-1 left-1 z-10 pointer-events-none inline-flex items-center justify-center w-[18px] h-[18px] rounded-[4px] bg-[#111318]/72 text-white/95 backdrop-blur-[3px] ring-1 ring-white/10"
+          className="absolute bottom-1 left-1 z-10 pointer-events-none inline-flex items-center justify-center w-[18px] h-[18px] rounded-[4px] bg-[#111318]/80 text-white/95 ring-1 ring-white/10"
         >
           <TypeIcon className="w-2.5 h-2.5" strokeWidth={2.1} />
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-[5px] bg-[#111318]/72 text-white/95 backdrop-blur-[4px] text-[10.5px] font-medium leading-none tracking-[0.01em] shadow-xs ring-1 ring-white/12 max-w-full min-w-0">
+      <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-[5px] bg-[#111318]/80 text-white/95 text-[10.5px] font-medium leading-none tracking-[0.01em] shadow-xs ring-1 ring-white/12 max-w-full min-w-0">
         <TypeIcon className="w-3 h-3 shrink-0 opacity-90" strokeWidth={2} />
         <span className="truncate">{typeLabel}</span>
       </span>
@@ -944,7 +944,7 @@ const BookmarkItem = memo(function BookmarkItem({
         draggable
         onDragStart={(e) => handleDragStart(e, bm.id)}
         onClick={canOpenDirectly ? undefined : () => onSelectBookmark(bm)}
-        className={`relative group flex items-start gap-3 sm:gap-3.5 py-3 px-2.5 -mx-2.5 rounded-lg cursor-pointer transition-colors ${
+        className={`dk-list-row relative group flex items-start gap-3 sm:gap-3.5 py-3 px-2.5 -mx-2.5 rounded-lg cursor-pointer transition-colors ${
           isActive
             ? 'bg-[#EDF4FE] dark:bg-[#192B44]/80'
             : isSelected
@@ -1238,7 +1238,7 @@ const BookmarkItem = memo(function BookmarkItem({
         draggable
         onDragStart={(e) => handleDragStart(e, bm.id)}
         onClick={canOpenDirectly ? undefined : () => onSelectBookmark(bm)}
-        className={`relative group min-h-[40px] py-1.5 flex items-center gap-2.5 sm:gap-3 px-2.5 -mx-2.5 rounded-md cursor-pointer transition-colors ${
+        className={`dk-headline-row relative group min-h-[40px] py-1.5 flex items-center gap-2.5 sm:gap-3 px-2.5 -mx-2.5 rounded-md cursor-pointer transition-colors ${
           isActive
             ? 'bg-[#EDF4FE] dark:bg-[#192B44]/80'
             : hasCustomColor
@@ -1644,7 +1644,36 @@ export const BookmarkViews = memo(function BookmarkViews({
   );
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const innerContentRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const bookmarksCountRef = useRef(bookmarks.length);
+  bookmarksCountRef.current = bookmarks.length;
+
+  // Freeze inner workspace width during panel drag when there are many bookmarks so cards never reflow per pixel
+  useEffect(() => {
+    const onResizeStart = () => {
+      const inner = innerContentRef.current;
+      if (!inner || bookmarksCountRef.current <= 20) return;
+      const currentWidth = inner.offsetWidth;
+      if (currentWidth > 0) {
+        inner.style.width = `${currentWidth}px`;
+      }
+    };
+    const onResizeEnd = () => {
+      if (innerContentRef.current) {
+        innerContentRef.current.style.width = '';
+      }
+    };
+    window.addEventListener('dk:panel-resize-start', onResizeStart);
+    window.addEventListener('dk:panel-resize-end', onResizeEnd);
+    return () => {
+      window.removeEventListener('dk:panel-resize-start', onResizeStart);
+      window.removeEventListener('dk:panel-resize-end', onResizeEnd);
+      if (innerContentRef.current) {
+        innerContentRef.current.style.width = '';
+      }
+    };
+  }, []);
 
   const collectionMap = useMemo(
     () => new Map(collections.map((c) => [c.id, c.title])),
@@ -1665,20 +1694,33 @@ export const BookmarkViews = memo(function BookmarkViews({
     const el = scrollContainerRef.current;
     if (!el || viewMode !== 'masonry' || useGroupedDuplicates) return;
 
-    const updateWidth = () => {
+    const updateWidth = (force = false) => {
+      if (!force && document.documentElement.getAttribute('data-panel-resizing') === 'true') {
+        return;
+      }
       const next = Math.round(el.clientWidth);
       if (next > 0) setContainerWidth((prev) => (prev === next ? prev : next));
     };
-    updateWidth();
+    updateWidth(true);
+
+    const onResizeEnd = () => updateWidth(true);
+    window.addEventListener('dk:panel-resize-end', onResizeEnd);
 
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updateWidth);
-      return () => window.removeEventListener('resize', updateWidth);
+      const onWinResize = () => updateWidth(false);
+      window.addEventListener('resize', onWinResize);
+      return () => {
+        window.removeEventListener('resize', onWinResize);
+        window.removeEventListener('dk:panel-resize-end', onResizeEnd);
+      };
     }
 
-    const ro = new ResizeObserver(updateWidth);
+    const ro = new ResizeObserver(() => updateWidth(false));
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('dk:panel-resize-end', onResizeEnd);
+    };
   }, [viewMode, loading, useGroupedDuplicates]);
 
   // Reset rendered window cleanly when dataset changes
@@ -1786,7 +1828,7 @@ export const BookmarkViews = memo(function BookmarkViews({
   const remainingCount = totalPaginatedCount - (useGroupedDuplicates ? visibleDuplicateGroups.length : visibleBookmarks.length);
 
   return (
-    <div ref={scrollContainerRef} className="relative z-0 flex-1 overflow-y-auto">
+    <div ref={scrollContainerRef} className="relative z-0 flex-1 overflow-y-auto overflow-x-hidden">
       {/* Bulk Selection Bar */}
       {(selectedIds.length > 0 || bulkRefreshProgress) && (
         <div className="sticky top-0 z-20 px-4 lg:px-6 py-2.5 bg-[#EDF4FE] dark:bg-[#192B44] border-b border-[#C9DFFA] dark:border-[#28446B] flex flex-wrap items-center justify-between gap-3">
@@ -2059,7 +2101,7 @@ export const BookmarkViews = memo(function BookmarkViews({
           )}
         </div>
       ) : (
-        <div className="p-4 lg:p-6">
+        <div ref={innerContentRef} className="p-4 lg:p-6">
           {useGroupedDuplicates && duplicateAnalysis ? (
             <div className="space-y-6">
               <DuplicatesGroupView

@@ -299,7 +299,12 @@ export default function App() {
   const { lang, tr } = useI18n();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
-  const darkMode = preferences.theme === 'dark';
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+  const darkMode =
+    preferences.theme === 'dark' || (preferences.theme === 'system' && systemPrefersDark);
 
   const [viewSettingsByContext, setViewSettingsByContext] = useState<ContextViewSettingsMap>(() =>
     loadContextViewSettingsMap(loadPreferences().defaultViewMode)
@@ -460,14 +465,24 @@ export default function App() {
     }, 2600);
   }, []);
 
-  // Sync theme (light / dark / dark-sidebar / sepia), largeFont, and persistence
+  // Listen for OS light/dark changes when theme is set to 'system'
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    setSystemPrefersDark(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Sync theme (system / light / dark / dark-sidebar / sepia), largeFont, and persistence
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('dark', preferences.theme === 'dark');
+    root.classList.toggle('dark', darkMode);
     root.classList.toggle('theme-sepia', preferences.theme === 'sepia');
     root.classList.toggle('font-large', preferences.largeFont);
     savePreferences(preferences);
-  }, [preferences]);
+  }, [preferences, darkMode]);
 
   useEffect(() => {
     try {
@@ -1338,16 +1353,38 @@ export default function App() {
     setAddModalOpen(true);
   }, []);
 
+  const handleCollapseDesktopSidebar = useCallback(() => {
+    handleToggleDesktopSidebar(false);
+  }, [handleToggleDesktopSidebar]);
+
+  const handleOpenDesktopSidebar = useCallback(() => {
+    handleToggleDesktopSidebar(true);
+  }, [handleToggleDesktopSidebar]);
+
+  const handleOpenMobileSidebar = useCallback(() => {
+    setMobileSidebarOpen(true);
+  }, []);
+
+  const handleOpenAddModalForContext = useCallback(() => {
+    handleOpenAddModal(
+      activeFilter === 'note' ? 'note' : activeFilter === 'todo' ? 'todo' : 'single'
+    );
+  }, [activeFilter, handleOpenAddModal]);
+
   const handleCloseMobileSidebar = useCallback(() => {
     setMobileSidebarOpen(false);
   }, []);
 
   const handleToggleTheme = useCallback(() => {
-    setPreferences((prev) => ({
-      ...prev,
-      theme: prev.theme === 'dark' ? 'light' : 'dark',
-    }));
-  }, []);
+    setPreferences((prev) => {
+      const currentlyDark =
+        prev.theme === 'dark' || (prev.theme === 'system' && systemPrefersDark);
+      return {
+        ...prev,
+        theme: currentlyDark ? 'light' : 'dark',
+      };
+    });
+  }, [systemPrefersDark]);
 
   const handleOpenSettings = useCallback(() => {
     setSettingsModalOpen(true);
@@ -1645,7 +1682,7 @@ export default function App() {
         minSidebarWidth={210}
         maxSidebarWidth={420}
         onCloseMobile={handleCloseMobileSidebar}
-        onCollapseDesktop={() => handleToggleDesktopSidebar(false)}
+        onCollapseDesktop={handleCollapseDesktopSidebar}
         onResizeSidebar={setSidebarWidth}
         onResetSidebarWidth={resetSidebarWidth}
         onToggleTheme={handleToggleTheme}
@@ -1685,9 +1722,9 @@ export default function App() {
           onResetContextView={handleResetContextView}
           onToggleSelectAll={handleToggleSelectAll}
           onOpenAddModal={handleOpenAddModal}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          onOpenMobileSidebar={handleOpenMobileSidebar}
           desktopSidebarOpen={desktopSidebarOpen}
-          onOpenDesktopSidebar={() => handleToggleDesktopSidebar(true)}
+          onOpenDesktopSidebar={handleOpenDesktopSidebar}
         />
 
         {/* Mobile Toolbar: Search (+ optional AI Smart Search) + Unified Raindrop View Menu + Sort */}
@@ -1911,11 +1948,7 @@ export default function App() {
           onBulkCheck={handleBulkCheckLinks}
           onCancelBulkRefresh={handleCancelBulkRefresh}
           onClickTag={handleSelectTag}
-          onOpenAddModal={() =>
-            handleOpenAddModal(
-              activeFilter === 'note' ? 'note' : activeFilter === 'todo' ? 'todo' : 'single'
-            )
-          }
+          onOpenAddModal={handleOpenAddModalForContext}
         />
       </main>
 

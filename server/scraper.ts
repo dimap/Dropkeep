@@ -7,6 +7,14 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { assertSafeFetchUrl, extractDomain, sanitizeMediaUrl } from './security.ts';
 import type { ArticleBlock, BookmarkType, ScrapedArticle, ScrapedMetadata } from './types.ts';
+import {
+  extractFallbackStructuredFromHtml,
+  fetchNotionStructuredData,
+  fetchRedditStructuredData,
+  isLoadingShellHtml,
+  isNotionUrl,
+  isRedditUrl,
+} from './specialSnapshots.ts';
 import { isYouTubeUrl, scrapeYouTubeArticleForPdf, scrapeYouTubeMetadata } from './youtube.ts';
 
 // Prefer IPv4 over IPv6 globally so Docker containers without IPv6 routing don't stall on Cloudflare/dual-stack domains
@@ -248,6 +256,8 @@ interface SingleHopResult {
 function requestNodeSingleHop(
   targetUrl: URL,
   options: {
+    method?: 'GET' | 'POST';
+    requestBody?: string;
     agent?: http.Agent;
     family?: 4;
     maxBytes: number;
@@ -260,11 +270,15 @@ function requestNodeSingleHop(
   return new Promise((resolve, reject) => {
     const isHttps = targetUrl.protocol === 'https:';
     const mod = isHttps ? https : http;
+    const method = options.method || 'GET';
     const reqHeaders: Record<string, string> = {
       ...BROWSER_HEADERS,
       ...(options.extraHeaders || {}),
       'Accept-Encoding': options.acceptBinary ? 'identity' : 'gzip, deflate, br',
     };
+    if (options.requestBody !== undefined) {
+      reqHeaders['Content-Length'] = String(Buffer.byteLength(options.requestBody, 'utf8'));
+    }
 
     const req = mod.request(
       {
@@ -272,7 +286,7 @@ function requestNodeSingleHop(
         hostname: targetUrl.hostname,
         port: targetUrl.port || (isHttps ? 443 : 80),
         path: `${targetUrl.pathname}${targetUrl.search}`,
-        method: 'GET',
+        method,
         agent: options.agent,
         family: options.agent ? undefined : options.family,
         servername: isHttps ? targetUrl.hostname : undefined,
@@ -347,6 +361,9 @@ function requestNodeSingleHop(
       req.destroy(err);
     });
     req.on('error', reject);
+    if (options.requestBody !== undefined) {
+      req.write(options.requestBody, 'utf8');
+    }
     req.end();
   });
 }
@@ -484,6 +501,213 @@ export async function fetchRawHtmlSafe(
     maxBytes: MAX_ARCHIVE_HTML_BYTES,
     forceProxy: options?.forceProxy,
   });
+}
+
+export async function fetchJsonSafe<T = unknown>(
+  rawUrl: string,
+  options?: {
+    maxBytes?: number;
+    timeoutMs?: number;
+    headers?: Record<string, string>;
+    forceProxy?: boolean;
+  }
+): Promise<{ status: number; finalUrl: URL; data: T | null; rawText: string } | null> {
+  try {
+    const maxBytes = options?.maxBytes ?? 2_000_000;
+    const timeoutMs = options?.timeoutMs ?? FETCH_TIMEOUT_MS;
+    const proxy = getParsedProxyConfig();
+    let currentUrl = await assertSafeFetchUrl(rawUrl);
+
+    for (let i = 0; i <= MAX_REDIRECTS; i++) {
+      const extraHeaders: Record<string, string> = {
+        Accept: 'application/json, text/plain;q=0.9, */*;q=0.8',
+        'Sec-Fetch-Dest': 'empty',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Site': 'same-origin',
+        ...(options?.headers || {}),
+      };
+
+      let res: { status: number; headers: Record<string, string>; buffer: Buffer };
+      if (proxy && (proxy.mode === 'always' || options?.forceProxy)) {
+        const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+        res = await requestNodeSingleHop(currentUrl, {
+          agent,
+          maxBytes,
+          timeoutMs: timeoutMs + 2500,
+          allowAnyContentType: true,
+          extraHeaders,
+        });
+      } else {
+        try {
+          res = await requestNodeSingleHop(currentUrl, {
+            family: 4,
+            maxBytes,
+            timeoutMs,
+            allowAnyContentType: true,
+            extraHeaders,
+          });
+          if (
+            proxy &&
+            proxy.mode === 'fallback' &&
+            (res.status === 403 || res.status === 429 || res.status === 451 || res.status === 503)
+          ) {
+            try {
+              const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+              const proxied = await requestNodeSingleHop(currentUrl, {
+                agent,
+                maxBytes,
+                timeoutMs: timeoutMs + 2500,
+                allowAnyContentType: true,
+                extraHeaders,
+              });
+              if (proxied.status > 0 && proxied.status < 400) {
+                res = proxied;
+              }
+            } catch {
+              // keep direct response
+            }
+          }
+        } catch (err) {
+          if (proxy && proxy.mode === 'fallback') {
+            const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+            res = await requestNodeSingleHop(currentUrl, {
+              agent,
+              maxBytes,
+              timeoutMs: timeoutMs + 2500,
+              allowAnyContentType: true,
+              extraHeaders,
+            });
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (res.status >= 300 && res.status < 400 && res.headers['location']) {
+        const nextUrl = new URL(res.headers['location'], currentUrl);
+        currentUrl = await assertSafeFetchUrl(nextUrl.toString());
+        continue;
+      }
+
+      const rawText = res.buffer.toString('utf8');
+      let parsed: T | null = null;
+      if (res.status >= 200 && res.status < 300 && rawText.trim()) {
+        try {
+          parsed = JSON.parse(rawText) as T;
+        } catch {
+          parsed = null;
+        }
+      }
+      return { status: res.status, finalUrl: currentUrl, data: parsed, rawText };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function postJsonSafe<T = unknown>(
+  rawUrl: string,
+  payload: unknown,
+  options?: {
+    maxBytes?: number;
+    timeoutMs?: number;
+    headers?: Record<string, string>;
+    forceProxy?: boolean;
+  }
+): Promise<{ status: number; finalUrl: URL; data: T | null; rawText: string } | null> {
+  try {
+    const maxBytes = options?.maxBytes ?? 2_000_000;
+    const timeoutMs = options?.timeoutMs ?? FETCH_TIMEOUT_MS;
+    const proxy = getParsedProxyConfig();
+    const targetUrl = await assertSafeFetchUrl(rawUrl);
+    const requestBody = JSON.stringify(payload);
+    const extraHeaders: Record<string, string> = {
+      Accept: 'application/json, */*;q=0.8',
+      'Content-Type': 'application/json',
+      'Sec-Fetch-Dest': 'empty',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Site': 'same-origin',
+      ...(options?.headers || {}),
+    };
+
+    let res: { status: number; headers: Record<string, string>; buffer: Buffer };
+    if (proxy && (proxy.mode === 'always' || options?.forceProxy)) {
+      const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+      res = await requestNodeSingleHop(targetUrl, {
+        method: 'POST',
+        requestBody,
+        agent,
+        maxBytes,
+        timeoutMs: timeoutMs + 2500,
+        allowAnyContentType: true,
+        extraHeaders,
+      });
+    } else {
+      try {
+        res = await requestNodeSingleHop(targetUrl, {
+          method: 'POST',
+          requestBody,
+          family: 4,
+          maxBytes,
+          timeoutMs,
+          allowAnyContentType: true,
+          extraHeaders,
+        });
+        if (
+          proxy &&
+          proxy.mode === 'fallback' &&
+          (res.status === 403 || res.status === 429 || res.status === 451 || res.status === 503)
+        ) {
+          try {
+            const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+            const proxied = await requestNodeSingleHop(targetUrl, {
+              method: 'POST',
+              requestBody,
+              agent,
+              maxBytes,
+              timeoutMs: timeoutMs + 2500,
+              allowAnyContentType: true,
+              extraHeaders,
+            });
+            if (proxied.status > 0 && proxied.status < 400) {
+              res = proxied;
+            }
+          } catch {
+            // keep direct response
+          }
+        }
+      } catch (err) {
+        if (proxy && proxy.mode === 'fallback') {
+          const agent = createProxyAgent(proxy.rawUrl, proxy.protocol);
+          res = await requestNodeSingleHop(targetUrl, {
+            method: 'POST',
+            requestBody,
+            agent,
+            maxBytes,
+            timeoutMs: timeoutMs + 2500,
+            allowAnyContentType: true,
+            extraHeaders,
+          });
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const rawText = res.buffer.toString('utf8');
+    let parsed: T | null = null;
+    if (res.status >= 200 && res.status < 300 && rawText.trim()) {
+      try {
+        parsed = JSON.parse(rawText) as T;
+      } catch {
+        parsed = null;
+      }
+    }
+    return { status: res.status, finalUrl: targetUrl, data: parsed, rawText };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchProxiedDocumentSafe(
@@ -752,6 +976,38 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
     }
   }
 
+  if (isRedditUrl(safeUrl.toString())) {
+    const reddit = await fetchRedditStructuredData(safeUrl.toString());
+    if (reddit) {
+      return {
+        url: safeUrl.toString(),
+        title: reddit.title,
+        excerpt: reddit.excerpt,
+        cover: reddit.cover,
+        favicon: reddit.favicon || `${safeUrl.origin}/favicon.ico`,
+        domain: extractDomain(safeUrl.toString()),
+        type: reddit.type,
+        reader_content: reddit.readerContent,
+      };
+    }
+  }
+
+  if (isNotionUrl(safeUrl.toString())) {
+    const notion = await fetchNotionStructuredData(safeUrl.toString());
+    if (notion) {
+      return {
+        url: safeUrl.toString(),
+        title: notion.title,
+        excerpt: notion.excerpt,
+        cover: notion.cover,
+        favicon: notion.favicon || `${safeUrl.origin}/favicon.ico`,
+        domain: extractDomain(safeUrl.toString()),
+        type: notion.type,
+        reader_content: notion.readerContent,
+      };
+    }
+  }
+
   const domain = extractDomain(safeUrl.toString());
 
   const fallback: ScrapedMetadata = {
@@ -866,17 +1122,53 @@ export async function scrapeUrlMetadata(rawUrl: string): Promise<ScrapedMetadata
       }
     }
 
+    if (html.includes('notion-app')) {
+      const notion = await fetchNotionStructuredData(page.finalUrl.toString(), html);
+      if (notion) {
+        return {
+          url: page.finalUrl.toString(),
+          title: notion.title || title,
+          excerpt: notion.excerpt || excerpt,
+          cover: notion.cover || cover,
+          favicon: notion.favicon || favicon,
+          domain: finalDomain,
+          type: notion.type,
+          reader_content: notion.readerContent,
+        };
+      }
+    }
+
     const blocks = extractBlocksFromHtml($);
-    const reader_content = blocks
+    let reader_content = blocks
       .map((b) => b.text)
       .join('\n\n')
       .slice(0, 15000);
 
+    let resolvedTitle = title;
+    let resolvedExcerpt = excerpt;
+    let resolvedCover = cover;
+
+    if (reader_content.length < 120 && isLoadingShellHtml(html)) {
+      const spaFallback = extractFallbackStructuredFromHtml(html, page.finalUrl);
+      if (spaFallback.readerContent.length > reader_content.length) {
+        reader_content = spaFallback.readerContent;
+      }
+      if ((!resolvedTitle || resolvedTitle === finalDomain) && spaFallback.title) {
+        resolvedTitle = spaFallback.title;
+      }
+      if (!resolvedExcerpt && spaFallback.excerpt) {
+        resolvedExcerpt = spaFallback.excerpt;
+      }
+      if (!resolvedCover && spaFallback.cover) {
+        resolvedCover = spaFallback.cover;
+      }
+    }
+
     return {
       url: page.finalUrl.toString(),
-      title,
-      excerpt,
-      cover,
+      title: resolvedTitle,
+      excerpt: resolvedExcerpt,
+      cover: resolvedCover,
       favicon,
       domain: finalDomain,
       type: detectedType,
@@ -900,6 +1192,30 @@ export async function scrapeArticleForPdf(rawUrl: string): Promise<ScrapedArticl
     if (isYouTubeUrl(rawUrl)) {
       const ytArticle = await scrapeYouTubeArticleForPdf(rawUrl);
       if (ytArticle) return ytArticle;
+    }
+    if (isRedditUrl(rawUrl)) {
+      const reddit = await fetchRedditStructuredData(rawUrl);
+      if (reddit) {
+        return {
+          title: reddit.title,
+          excerpt: reddit.excerpt,
+          author: reddit.byline,
+          blocks: reddit.blocks,
+          reader_content: reddit.readerContent,
+        };
+      }
+    }
+    if (isNotionUrl(rawUrl)) {
+      const notion = await fetchNotionStructuredData(rawUrl);
+      if (notion) {
+        return {
+          title: notion.title,
+          excerpt: notion.excerpt,
+          author: notion.byline,
+          blocks: notion.blocks,
+          reader_content: notion.readerContent,
+        };
+      }
     }
     const page = await safeFetchPageWithRedirects(rawUrl);
     if (page.status < 200 || page.status >= 400) return null;

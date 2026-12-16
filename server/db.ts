@@ -921,6 +921,10 @@ function getDescendantCollectionIds(rootId: string): string[] {
   return Array.from(result);
 }
 
+function escapeSqlLike(term: string): string {
+  return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 export function listBookmarks(params: {
   scope?: string;
   collectionId?: string;
@@ -933,6 +937,8 @@ export function listBookmarks(params: {
 }): BookmarkRecord[] {
   const conditions: string[] = [];
   const bindings: unknown[] = [];
+  const scoreParts: string[] = [];
+  const scoreBindings: unknown[] = [];
 
   if (params.scope === 'trash') {
     conditions.push('b.is_trashed = 1');
@@ -988,21 +994,57 @@ export function listBookmarks(params: {
     bindings.push(params.tag.toLocaleLowerCase('ru-RU'));
   }
 
-  // Raindrop-style search operators: #tag, domain:example.com, type:video, type:note, type:todo, is:favorite, is:youtube
+  // Raindrop-style search operators: #tag, domain:example.com, type:video, is:favorite, plus -term / -domain: exclusions
   if (params.search && params.search.trim()) {
     const tokens = params.search.trim().split(/\s+/);
     const freeTerms: string[] = [];
 
     for (const token of tokens) {
       const lowerToken = token.toLocaleLowerCase('ru-RU');
-      if (token.startsWith('#') && token.length > 1) {
+      if (token.startsWith('-') && token.length > 1) {
+        const neg = token.slice(1);
+        const lowerNeg = neg.toLocaleLowerCase('ru-RU');
+        if (neg.startsWith('#') && neg.length > 1) {
+          conditions.push(
+            'NOT EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) = ?)'
+          );
+          bindings.push(lowerNeg.slice(1));
+        } else if (lowerNeg.startsWith('domain:') && neg.length > 7) {
+          conditions.push("ulower(b.domain) NOT LIKE ? ESCAPE '\\'");
+          bindings.push(`%${escapeSqlLike(lowerNeg.slice(7))}%`);
+        } else if (lowerNeg.startsWith('type:') && neg.length > 5) {
+          const t = lowerNeg.slice(5);
+          if (VALID_BOOKMARK_TYPES.includes(t as BookmarkType)) {
+            conditions.push('b.type != ?');
+            bindings.push(t);
+          }
+        } else if (lowerNeg === 'is:youtube') {
+          conditions.push('is_youtube_url(b.url) = 0');
+        } else if (lowerNeg === 'is:github') {
+          conditions.push('is_github_repo_url(b.url) = 0');
+        } else if (lowerNeg === 'is:favorite' || lowerNeg === 'is:fav') {
+          conditions.push('b.is_favorite = 0');
+        } else if (lowerNeg === 'is:offline' || lowerNeg === 'is:pdf') {
+          conditions.push('b.snapshot_size = 0');
+        } else if (lowerNeg === 'is:broken') {
+          conditions.push("b.link_status != 'broken'");
+        } else if (lowerNeg === 'is:blocked') {
+          conditions.push("b.link_status != 'local_blocked'");
+        } else {
+          const negPat = `%${escapeSqlLike(lowerNeg)}%`;
+          conditions.push(
+            `(ulower(b.title) NOT LIKE ? ESCAPE '\\' AND ulower(b.excerpt) NOT LIKE ? ESCAPE '\\' AND ulower(b.note) NOT LIKE ? ESCAPE '\\' AND ulower(b.url) NOT LIKE ? ESCAPE '\\' AND ulower(b.domain) NOT LIKE ? ESCAPE '\\' AND NOT EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) LIKE ? ESCAPE '\\'))`
+          );
+          bindings.push(negPat, negPat, negPat, negPat, negPat, negPat);
+        }
+      } else if (token.startsWith('#') && token.length > 1) {
         conditions.push(
           'EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) = ?)'
         );
         bindings.push(lowerToken.slice(1));
       } else if (lowerToken.startsWith('domain:') && token.length > 7) {
-        conditions.push('ulower(b.domain) LIKE ?');
-        bindings.push(`%${lowerToken.slice(7)}%`);
+        conditions.push("ulower(b.domain) LIKE ? ESCAPE '\\'");
+        bindings.push(`%${escapeSqlLike(lowerToken.slice(7))}%`);
       } else if (lowerToken.startsWith('type:') && token.length > 5) {
         const t = lowerToken.slice(5);
         if (VALID_BOOKMARK_TYPES.includes(t as BookmarkType)) {
@@ -1029,24 +1071,71 @@ export function listBookmarks(params: {
     }
 
     for (const term of freeTerms) {
-      const pattern = `%${term.toLocaleLowerCase('ru-RU')}%`;
+      const lowerTerm = term.toLocaleLowerCase('ru-RU');
+      const escaped = escapeSqlLike(lowerTerm);
+      const pattern = `%${escaped}%`;
       conditions.push(
-        `(ulower(b.title) LIKE ? OR ulower(b.excerpt) LIKE ? OR ulower(b.note) LIKE ? OR ulower(b.url) LIKE ? OR ulower(b.domain) LIKE ? OR ulower(b.reader_content) LIKE ? OR ulower(b.todo_items) LIKE ? OR EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) LIKE ?) OR EXISTS (SELECT 1 FROM highlights h WHERE h.bookmark_id = b.id AND (ulower(h.text) LIKE ? OR ulower(h.note) LIKE ?)))`
+        `(ulower(b.title) LIKE ? ESCAPE '\\' OR ulower(b.excerpt) LIKE ? ESCAPE '\\' OR ulower(b.note) LIKE ? ESCAPE '\\' OR ulower(b.url) LIKE ? ESCAPE '\\' OR ulower(b.domain) LIKE ? ESCAPE '\\' OR ulower(b.reader_content) LIKE ? ESCAPE '\\' OR ulower(b.todo_items) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) LIKE ? ESCAPE '\\') OR EXISTS (SELECT 1 FROM highlights h WHERE h.bookmark_id = b.id AND (ulower(h.text) LIKE ? ESCAPE '\\' OR ulower(h.note) LIKE ? ESCAPE '\\')))`
       );
       bindings.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
+
+      // Weighted relevance ranking: domain/tags/title/URL >> note/excerpt/todo/highlights >> offline reader_content
+      scoreParts.push(
+        `(CASE WHEN ulower(b.title) = ? THEN 220 ELSE 0 END)` +
+          ` + (CASE WHEN EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) = ?) THEN 170 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.domain) = ? OR ulower(b.domain) LIKE ? ESCAPE '\\' OR ulower(b.domain) LIKE ? ESCAPE '\\' THEN 150 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.title) LIKE ? ESCAPE '\\' OR ulower(b.title) LIKE ? ESCAPE '\\' THEN 115 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.title) LIKE ? ESCAPE '\\' THEN 70 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.domain) LIKE ? ESCAPE '\\' THEN 65 ELSE 0 END)` +
+          ` + (CASE WHEN EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id AND ulower(bt.tag) LIKE ? ESCAPE '\\') THEN 55 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.url) LIKE ? ESCAPE '\\' THEN 30 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.note) LIKE ? ESCAPE '\\' THEN 20 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.excerpt) LIKE ? ESCAPE '\\' THEN 18 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.todo_items) LIKE ? ESCAPE '\\' THEN 16 ELSE 0 END)` +
+          ` + (CASE WHEN EXISTS (SELECT 1 FROM highlights h WHERE h.bookmark_id = b.id AND (ulower(h.text) LIKE ? ESCAPE '\\' OR ulower(h.note) LIKE ? ESCAPE '\\')) THEN 16 ELSE 0 END)` +
+          ` + (CASE WHEN ulower(b.reader_content) LIKE ? ESCAPE '\\' THEN 2 ELSE 0 END)`
+      );
+      scoreBindings.push(
+        lowerTerm,
+        lowerTerm,
+        lowerTerm,
+        `${escaped}%`,
+        `%.${escaped}%`,
+        `${escaped}%`,
+        `% ${escaped}%`,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern
+      );
+    }
+
+    if (freeTerms.length > 1) {
+      const phrasePattern = `%${escapeSqlLike(freeTerms.map((t) => t.toLocaleLowerCase('ru-RU')).join(' '))}%`;
+      scoreParts.push(`(CASE WHEN ulower(b.title) LIKE ? ESCAPE '\\' THEN 90 ELSE 0 END)`);
+      scoreBindings.push(phrasePattern);
     }
   }
 
-  const orderBy = SORT_MAP[params.sort || 'newest'] || SORT_MAP.newest;
+  const baseOrderBy = SORT_MAP[params.sort || 'newest'] || SORT_MAP.newest;
+  const useRelevanceOrder = scoreParts.length > 0 && (!params.sort || params.sort === 'newest');
+  const orderBy = useRelevanceOrder ? `(${scoreParts.join(' + ')}) DESC, ${baseOrderBy}` : baseOrderBy;
   const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const selectColumns =
     params.includeContent === false
       ? `b.id, b.url, b.title, b.excerpt, b.note, b.cover, b.favicon, b.domain, b.type, b.card_color, b.todo_items, b.collection_id, b.is_favorite, b.is_trashed, '' AS reader_content, '' AS ai_summary, b.snapshot_size, b.snapshot_created_at, b.video_size, b.video_quality, b.video_downloaded_at, b.video_subtitles, b.link_status, b.link_check, b.created_at, b.updated_at`
       : 'b.*';
 
+  const finalBindings = useRelevanceOrder ? [...bindings, ...scoreBindings] : bindings;
   const rows = db
     .prepare(`SELECT ${selectColumns} FROM bookmarks b ${whereClause} ORDER BY ${orderBy}`)
-    .all(...bindings) as Array<Record<string, unknown>>;
+    .all(...finalBindings) as Array<Record<string, unknown>>;
 
   return hydrateBookmarks(rows);
 }
