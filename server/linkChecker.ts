@@ -88,7 +88,7 @@ function validatePublicTargetUrl(rawUrl: string): URL {
     return parsed;
   }
 
-  // Reject single-label hostnames (e.g. http://gotenberg or http://router)
+  // Reject single-label hostnames (e.g. http://intranet or http://router)
   if (!normalizedHost.includes('.')) {
     throw new Error('Проверка внутренних сетевых имён запрещена');
   }

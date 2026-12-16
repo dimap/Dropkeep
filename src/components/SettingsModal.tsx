@@ -117,15 +117,6 @@ const DOCKER_COMPOSE_SNIPPET_RU = `services:
     volumes:
       - dropkeep_data:/data
 
-  # Gotenberg больше НЕ нужен для офлайн-копий (полная HTML-копия со стилями работает встроенно).
-  # Нужен только если хотите скриншоты обложек для сайтов без og:image:
-  # docker compose --profile screenshots up -d
-  gotenberg:
-    image: gotenberg/gotenberg:8
-    container_name: dropkeep-gotenberg
-    profiles: ["screenshots"]
-    restart: unless-stopped
-
 volumes:
   dropkeep_data:`;
 
@@ -151,15 +142,6 @@ const DOCKER_COMPOSE_SNIPPET_EN = `services:
       # - APP_PASSWORD=your-strong-password
     volumes:
       - dropkeep_data:/data
-
-  # Gotenberg is NO LONGER required for offline copies (full styled HTML snapshots work built-in).
-  # Only needed if you want rendered cover screenshots for sites without og:image:
-  # docker compose --profile screenshots up -d
-  gotenberg:
-    image: gotenberg/gotenberg:8
-    container_name: dropkeep-gotenberg
-    profiles: ["screenshots"]
-    restart: unless-stopped
 
 volumes:
   dropkeep_data:`;
@@ -2181,8 +2163,8 @@ export function SettingsModal({
                     {tr('Офлайн-копии:', 'Offline copies:')}{' '}
                     <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
                       {tr(
-                        'Полная HTML-копия страницы (со стилями и картинками, без Gotenberg)',
-                        'Full standalone HTML snapshot (with styles & images, no Gotenberg required)'
+                        'Полная HTML-копия страницы (со стилями и картинками)',
+                        'Full standalone HTML snapshot (with styles & images)'
                       )}
                     </strong>
                     {' · '}
@@ -2194,15 +2176,6 @@ export function SettingsModal({
                           })`
                         : tr('не задан', 'not set')}
                     </strong>
-                    {stats.pdfEngineStatus === 'chromium' && (
-                      <>
-                        {' · '}
-                        {tr('Скриншоты обложек:', 'Cover screenshots:')}{' '}
-                        <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">
-                          {tr('Gotenberg подключён', 'Gotenberg connected')}
-                        </strong>
-                      </>
-                    )}
                     {' · '}
                     YouTube yt-dlp:{' '}
                     <strong className="text-[#181A1F] dark:text-[#F1F3F5] font-medium">

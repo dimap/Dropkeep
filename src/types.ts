@@ -199,8 +199,6 @@ export interface SmartStats {
   snapshotsSizeBytes: number;
   videosSizeBytes?: number;
   ytDlpAvailable?: boolean;
-  pdfEngine?: 'chromium' | 'builtin';
-  pdfEngineStatus?: 'chromium' | 'chromium_unreachable' | 'builtin';
   scraperProxy?: {
     configured: boolean;
     mode: 'fallback' | 'always';

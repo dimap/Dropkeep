@@ -161,20 +161,8 @@ services:
       # - AI_API_URL=https://openrouter.ai/api/v1
       # - AI_API_KEY=sk-...
       # - AI_MODEL=openai/gpt-4o-mini
-      # Опционально: Gotenberg только для скриншотов обложек без og:image
-      # - GOTENBERG_URL=http://gotenberg:3000
     volumes:
       - dropkeep_data:/data
-
-  # Необязательный контейнер: только для скриншотов обложек (docker compose --profile screenshots up -d).
-  # Использовался в ранних версиях для PDF снимков и сейчас не рекомендуется.
-  #gotenberg:
-  #  image: gotenberg/gotenberg:8
-  #  container_name: dropkeep-gotenberg
-  #  profiles: ["screenshots"]
-  #  restart: unless-stopped
-  #  # Если нужен прокси и для Chromium:
-  #  # command: ["gotenberg", "--chromium-proxy-server=http://your-proxy:8080"]
 
 volumes:
   dropkeep_data:
@@ -219,11 +207,8 @@ git clone https://github.com/dimap/Dropkeep.git dropkeep
 cd dropkeep
 cp .env.example .env
 
-# Запуск (x86_64 / ARM64 / Raspberry Pi, без Gotenberg)
+# Запуск (x86_64 / ARM64 / Raspberry Pi)
 docker compose up -d --build
-
-# Если также нужны скриншоты обложек через Gotenberg:
-docker compose --profile screenshots up -d --build
 ```
 
 ---
@@ -244,7 +229,6 @@ docker compose --profile screenshots up -d --build
 | `GITHUB_SYNC_INTERVAL_MINUTES` | `360` | Интервал фоновой проверки релизов GitHub в минутах (`0` — отключить) |
 | `TELEGRAM_BOT_TOKEN` | *(пусто)* | Токен бота от `@BotFather` (можно также задать в интерфейсе) |
 | `TELEGRAM_ALLOWED_USERS` | *(пусто)* | Список числовых Telegram ID пользователей/чатов через запятую |
-| `GOTENBERG_URL` | *(пусто)* | Опциональный URL Gotenberg 8 (`http://gotenberg:3000`) для скриншотов обложек без `og:image` |
 | `AI_API_URL` | *(пусто)* | Базовый URL OpenAI-совместимого API |
 | `AI_API_KEY` | *(пусто)* | API-ключ модели (не обязателен для локальной Ollama) |
 | `AI_MODEL` | *(пусто)* | Идентификатор модели (`openai/gpt-4o-mini`, `qwen2.5:7b` и др.) |
@@ -275,7 +259,7 @@ npm run dev
 
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons, PDF.js (для совместимости со старыми PDF-снимками)
 - **Backend:** Node.js 22, Express, `better-sqlite3` (WAL), `yt-dlp` + FFmpeg (в Docker-образе), Cheerio, `@mozilla/readability`, `linkedom`, `fflate`, `https-proxy-agent`, `socks-proxy-agent`
-- **Опционально:** Gotenberg 8 (Chromium) для скриншотов обложек, любой OpenAI-совместимый LLM API, Telegram Bot API
+- **Опционально:** любой OpenAI-совместимый LLM API, Telegram Bot API
 
 ## Политика репозитория
 

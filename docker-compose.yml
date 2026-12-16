@@ -12,10 +12,6 @@ services:
       # Optional HTTP/HTTPS/SOCKS5 proxy for scraping & offline archiving (fallback = used only on timeout/block):
       - SCRAPER_PROXY_URL=${SCRAPER_PROXY_URL:-}
       - SCRAPER_PROXY_MODE=${SCRAPER_PROXY_MODE:-fallback}
-      # Optional: Gotenberg Chromium sidecar ONLY for fallback cover screenshots when a site has no og:image
-      # (Offline Wayback-style HTML copies work natively without Gotenberg!)
-      # To enable Gotenberg, uncomment GOTENBERG_URL and run: docker compose --profile screenshots up -d
-      # - GOTENBERG_URL=http://gotenberg:3000
       # Optional: custom OpenAI-compatible AI model (tagging, smart search, TL;DR, YouTube summaries)
       # (OpenAI, OpenRouter, DeepSeek, Ollama, vLLM, LM Studio, etc.)
       - AI_API_URL=${AI_API_URL:-}
@@ -31,16 +27,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-
-  # Optional Chromium sidecar ONLY for fallback cover screenshots (not required for offline page copies!).
-  # Start with: docker compose --profile screenshots up -d
-  gotenberg:
-    image: gotenberg/gotenberg:8
-    container_name: dropkeep-gotenberg
-    profiles: ["screenshots"]
-    restart: unless-stopped
-    # If your server needs a proxy for Chromium too, uncomment and set your proxy address:
-    # command: ["gotenberg", "--chromium-proxy-server=http://your-proxy:8080"]
 
 volumes:
   dropkeep_data:

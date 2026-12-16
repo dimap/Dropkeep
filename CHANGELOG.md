@@ -53,7 +53,7 @@ Major release adding **full English & Russian localization** across the web app,
 
 ## [1.4.0] — Previous Release
 
-- Self-contained offline HTML snapshots (SingleFile / Wayback style) without Gotenberg dependency.
+- Built-in self-contained offline HTML snapshots (SingleFile / Wayback style).
 - Dedicated YouTube player modal and offline MP4 + subtitle downloader via `yt-dlp`.
 - `SCRAPER_PROXY_URL` proxy support (`fallback` / `always`).
 - Browser extension (v1.2.0), Google Keep & Markdown/TXT import, built-in Notes and To-Do lists, optional AI features, and master password auth.

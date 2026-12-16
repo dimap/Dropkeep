@@ -10,7 +10,6 @@
 
 <p>
   <strong>Self-hosted visual bookmark, note, and to-do manager in the style of Raindrop.io</strong><br />
-  Nested collections, smart filters, GitHub release tracker, Telegram bot, dedicated YouTube player &amp; offline downloader (yt-dlp), dual link availability checker with proxy/Wayback recovery, grouped duplicate comparison, notes with images, To-Do lists with progress &amp; priorities, full offline web snapshots, browser extension, Google Keep import, SQLite storage, and bring-your-own AI models.
 </p>
 
 <p>
@@ -36,7 +35,7 @@
   <tr>
     <td align="center">Main workspace</td>
     <td align="center">List, AI summary (TL;DR), and offline copy</td>
-    <td align="center">Add bookmark &amp; AI enrichment</td>
+    <td align="center">Add bookmark</td>
   </tr>
 </table>
 
@@ -45,78 +44,92 @@
 ## Features
 
 ### Bookmarks, Organization & Search
-- **Nested collections** with custom icons, drag-and-drop organization, and optional child item inclusion.
-- **Smart filters** by content type (Articles, Videos, **YouTube**, **GitHub**, Images, Links, Documents, Notes, To-Do lists), Favorites, Notes &amp; Highlights, Offline copies, Untagged, **Duplicates**, **Broken links**, and **Available externally**.
-- **Per-filter &amp; per-collection view settings** — view mode (`List`, `Cards`, `Headlines`, `Masonry`), column count, and visible fields are saved independently for each smart filter, collection, and tag (with one-click reset to default).
-- **Grouped Duplicate Comparison** — identical URLs are grouped together (2, 3, or more copies) instead of shown as a flat list, highlighting differences in folders, tags, highlights, notes, favorites, and offline copies, with a **Best copy** badge and **Select extras** action for fast cleanup.
-- **Advanced Search** — search across titles, descriptions, notes, to-do items, highlights, tags, domains, saved page text, and operators (`is:favorite`, `is:github`, `is:offline`, `is:untagged`, `type:note`, `type:todo`, `domain:github.com`).
-- **Bulk Actions** — refresh previews, check link availability, move, tag, favorite, restore, or delete multiple bookmarks at once.
+- **Multiple ways to save bookmarks**
+  - Via the web interface
+  - Import from a browser or another bookmark manager
+  - [Browser bookmarklet](#browser-extension-bookmarklet-and-pwa)
+  - [Browser extension](#browser-extension-bookmarklet-and-pwa)
+  - [Telegram bot](#telegram-bot)
+  - Android app
+  - [PWA app](#browser-extension-bookmarklet-and-pwa)
+- **Rich bookmark metadata**
+  - Preview image (fetched automatically)
+  - Title (fetched automatically)
+  - Description (fetched automatically)
+  - Personal note
+  - Highlights / quotes
+  - Brief summary (via [AI](#custom-ai-models-optional))
+  - Collection and tags
+- **Nested collections** with custom icons or emoji, drag-and-drop support, and optional subfolder inclusion.
+- **Smart filters** by content type or bookmark properties. Several filters come with dedicated interfaces that make managing that content much easier.
+- **Advanced search** — searches across all bookmark data with optional AI semantic search. Supports search operators (`is:favorite`, `is:github`, `is:offline`, `is:untagged`, `type:note`, `type:todo`, `domain:github.com`).
+- **Bulk actions** — refresh previews, check link availability, move, tag, favorite, restore, or delete multiple items at once.
+
+### Dual Link Availability Checker & Recovery
+- Checks links simultaneously from your **local server** and via **external probes** (`Globalping` / `check-host.net`) — one by one or in bulk.
+- Splits issues into **Broken links** and **Available externally (blocked locally)** so you can tell dead links apart from sites that are only blocked on your network.
+- Quick **Wayback Machine** button on broken bookmarks in the list and inspector to see what used to be on the page.
+- Safe **Open via proxy** (`/api/bookmarks/:id/proxy-open`) when `SCRAPER_PROXY_URL` is configured, protected with strict SSRF checks and CSP sandboxing.
+
+### Offline Page Snapshots
+- **Full standalone HTML page copies** right like the Wayback Machine — preserves CSS styles, images, SVG graphics, and web fonts inside a single `.html` file, because things on the internet disappear fast.
+- **Built-in viewer** with Desktop/Mobile viewport toggle, `.html` download, and a quick link to the Wayback Machine (plus support for older `.pdf` snapshots).
 
 ### GitHub Releases Tracker
-- Dedicated **GitHub** filter (`is:github`) in the sidebar with tracked repository count and unread badge.
-- **Release Feed** split panel with unread filter, stable vs. pre-release toggle, repository metadata (stars, forks, language, license), changelog notes, and per-release or bulk read marking.
-- Uses GitHub API when `GITHUB_TOKEN` is set, or automatically falls back to public Atom feeds and HTML scraping, with `SCRAPER_PROXY_URL` support and background sync (`GITHUB_SYNC_INTERVAL_MINUTES`).
+- **Dedicated smart filter for GitHub repositories** showing tracked repo count and unread release badges.
+- **Release Feed** — similar to GitHub's home feed, scoped to the repositories you saved.
+- **Quick project overview** (stars, forks, language, license, release notes).
+- Works via the GitHub API (when `GITHUB_TOKEN` is set) or automatically falls back to public Atom feeds and HTML scraping, with `SCRAPER_PROXY_URL` support and background syncing (`GITHUB_SYNC_INTERVAL_MINUTES`).
 
-### Dual Link Availability Checker & Quick Recovery
-- Checks links simultaneously from your **local server** and **external probes** (`Globalping` / `check-host.net`), individually or in bulk.
-- Automatically classifies bookmarks into **Broken** and **Available externally (blocked locally)**.
-- **Wayback Machine** shortcut on broken bookmarks for instant archive lookup.
-- **Open via proxy** button (`/api/bookmarks/:id/proxy-open`) for externally reachable links blocked on your local network when `SCRAPER_PROXY_URL` is configured (with strict SSRF &amp; CSP sandbox isolation).
-
-### Telegram Bot (RU / EN)
-- Integrated long-polling Telegram bot configurable in **Settings → Tools → Telegram Bot** or via `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS`, with one-time 6-digit pairing codes (`/pair CODE`).
-- Save links or forwarded posts (including `#tags`, notes, auto-metadata, and YouTube AI summaries), send plain text or `/note` to create notes, browse `/list`, `/fav`, `/collections`, `/tags`, `/stats`, search with `/search`, or use inline queries (`@bot query`).
-- Supports both **English** and **Russian** with automatic language detection from Telegram (`language_code`) and interactive `/lang` switching (`/lang ru`, `/lang en`, or inline buttons).
+### Working with YouTube
+- **Dedicated smart filter for YouTube videos**.
+- **Pop-up video player** with key video info, chapters, and timestamp support.
+- **Video downloading** powered by `yt-dlp`, with quality selection and subtitle download (official or auto-generated).
+- **Offline video player** with a custom wrapper supporting subtitles, Picture-in-Picture, chapters, and timestamps.
+- **Video summaries** powered by optional [AI](#custom-ai-models-optional).
 
 ### Notes & To-Do Lists
-- **Built-in notes** with card colors, cover/image attachments, Markdown rendering, and tags.
-- **To-Do lists** where every task supports percentage progress (`0–100%`) and priority levels (`Low`, `Medium`, `High`, `Urgent`).
+- **Built-in notes** with cover images, Markdown formatting, and tags.
+- **To-Do lists** — every individual task supports **percentage progress** and **priority levels**.
 
-### Browser Extension, Bookmarklet & PWA
-- **Dropkeep Browser Extension** — downloadable ready-to-install ZIP archive directly from *Settings → Tools* (Chrome, Edge, Brave, Vivaldi, Firefox):
-  - Extracts title, description, cover (`og:image`), favicon, and readable text directly from the open tab (bypassing Cloudflare / auth walls).
-  - Saves page text selections directly to **Highlights** with marker colors.
-  - Captures and updates **full offline HTML snapshots** straight from your browser tab.
-- **PWA & Web Share Target** — install Dropkeep as a desktop or mobile app with offline shell caching, quick-add shortcut (`/?add=1`), and native Android/mobile share menu support.
-- **Browser bookmarklet**, clipboard URL auto-paste, and **batch URL import**.
+### Telegram Bot
+- Integrated bot configurable in *Settings → Tools → Telegram Bot* or via `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` (with one-time 6-digit `/pair` codes).
+- Save links and forwarded posts (with `#tags`, notes, auto-metadata, and YouTube AI summaries), create notes from plain text or `/note`, browse via `/list`, `/fav`, `/collections`, `/tags`, `/stats`, `/search`, or use inline search (`@bot query`).
 
-### Offline Snapshots & YouTube Downloader (`yt-dlp`)
-- **Dedicated YouTube Player & Offline Archiver**:
-  - Popup player (`youtube-nocookie`) with chapters, description, and transcript.
-  - Choose quality (`360p`, `480p`, `720p`, `1080p`, `Best`) and download MP4 + official or auto-generated subtitles (`.vtt`) via `yt-dlp`, with local playback and MP4 export.
-- **Standalone Offline HTML Snapshots (SingleFile / Wayback style)** — archives full pages with CSS, images, SVG, and web fonts inside a single self-contained `.html` file without requiring Gotenberg.
-- **Built-in Viewer** with Desktop/Mobile viewport toggle, `.html` download, and Wayback Machine link (plus legacy `.pdf` snapshot support).
+### Browser Extension, Bookmarklet, and PWA
+- **Dedicated browser extension** — downloadable as a ready-to-install ZIP archive straight from *Settings → Tools* (Chrome, Edge, Brave, Vivaldi, and Firefox):
+  - Extracts the title, description, cover (`og:image`), favicon, and article text directly from your open tab (bypassing blocks and Cloudflare).
+  - Saves selected text on a page straight to **Highlights**.
+  - Captures and updates **full offline page snapshots** directly from the open tab.
+- **PWA & Web Share Target** — easy installation on your phone, with an offline app shell cache, quick-add shortcut, and sharing links or text straight from the system Share sheet.
+- **Browser bookmarklet** to quickly save the current tab without installing anything.
 
-### Bilingual UI & Customization
-- **Full English & Russian Localization** — switches across the web app, AI prompts, proxy error pages, and Telegram bot (**Settings → App → Language** or `navigator.language` auto-detection).
-- **4 Themes** (`Light`, `Dark`, `Dark sidebar`, `Sepia`), **5 fallback cover styles**, large font mode, configurable card buttons, click behavior, and resizable sidebar / inspector panels.
+### Custom AI Models (Optional)
+Works with any OpenAI-compatible API: **OpenAI, OpenRouter, DeepSeek, LiteLLM, Ollama, vLLM, LM Studio**.
+- **On-demand auto-fill** — suggests tags, a matching collection, and a short description.
+- **Semantic smart search** right inside the search bar.
+- **Quick summaries (TL;DR)** cached in SQLite.
+- **Automatic YouTube summaries** based on video content.
+- Connecting an AI model is completely optional and strictly assistive: without one configured, all core functionality remains fully available and no AI buttons even appear in the UI.
 
-### Bring-Your-Own AI Models (Optional)
-Works with any OpenAI-compatible endpoint: **OpenAI, OpenRouter, DeepSeek, LiteLLM, Ollama, vLLM, LM Studio**.
-- **On-demand auto-fill** — suggests tags, best matching collection, and concise excerpt.
-- **AI Smart Search** — semantic search inside the top search bar.
-- **TL;DR Summaries** — 3–5 bullet takeaways cached in SQLite.
-- **Automatic YouTube Summaries** — summarizes videos in your active language (`en` / `ru`) using transcript, chapters, and description.
-- When AI variables are unset, all AI controls stay hidden cleanly.
-
-### Import, Export & Security
-- **Import & Export** in **Netscape HTML** (Raindrop.io, Chrome, Firefox, Safari with folder hierarchy), **CSV**, and full **JSON** backup.
-- **Google Keep & Markdown/TXT Import** — `.zip` archives (Google Takeout), `.json`/`.html` Keep files, and `.md`/`.txt` notes preserving checklists, colors, tags, and attached images.
-- **Optional Master Password & API Tokens** — keep open inside Tailscale / LAN or enable password auth (`APP_PASSWORD`) plus personal API tokens for extensions and scripts (*Settings → Access*).
+### Import, Export & Access Protection
+- **Bookmark import & export** in **Netscape HTML** (Raindrop.io, Chrome, Firefox, Safari with folder hierarchy preserved), **CSV**, and full **JSON** backups.
+- **Google Keep & Markdown/TXT import** — supports Google Takeout `.zip` archives, standalone `.json`/`.html` files, and `.md`/`.txt` notes while preserving checklists, card colors, tags, and image attachments.
+- **Optional master password & API tokens** — `APP_PASSWORD` for web access and personal API tokens (*Settings → Access*) for the browser extension and scripts.
 
 ---
 
 ## Quick Start (Docker)
 
-All persistent data (SQLite database, offline page snapshots, downloaded YouTube videos & subtitles, note images, and covers) lives inside a single `/data` volume.
+All data (SQLite database, offline page copies, downloaded YouTube videos & subtitles, note images, and covers) is stored in a single `/data` Docker volume.
 
-### Option 1. Pre-built Image from GitHub Container Registry (GHCR) — Recommended
+### Option 1. Pre-built Image from GitHub (GHCR) — Recommended
 
 [![Publish Docker Image to GHCR](https://github.com/dimap/Dropkeep/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/dimap/Dropkeep/actions/workflows/docker-publish.yml)
 
-Multi-architecture images (`linux/amd64` and `linux/arm64` for x86_64 servers, Apple Silicon, and Raspberry Pi) are published automatically on every release.
+Every new release automatically builds and publishes multi-architecture images (`linux/amd64` and `linux/arm64` — suitable for x86_64 servers, Apple Silicon, and Raspberry Pi).
 
-#### Using `docker compose`
+#### Running with `docker compose`
 
 Create `docker-compose.yml`:
 
@@ -135,32 +148,21 @@ services:
       # Optional: master password protection
       # - APP_PASSWORD=your-strong-password
       # - SESSION_SECRET=your-long-random-hex-secret
-      # Optional: HTTP/HTTPS/SOCKS5 proxy for scraping, snapshots & external open
+      # Optional: HTTP/HTTPS/SOCKS5 proxy for scraping, offline snapshots, and proxy viewing
       # - SCRAPER_PROXY_URL=http://192.168.1.1:8080
       # - SCRAPER_PROXY_MODE=fallback
-      # Optional: GitHub Personal Access Token for 5000 req/hr & background release tracking
+      # Optional: GitHub token for higher API rate limits when tracking releases
       # - GITHUB_TOKEN=ghp_...
       # - GITHUB_SYNC_INTERVAL_MINUTES=360
-      # Optional: Telegram bot (or configure in Settings -> Tools)
+      # Optional: Telegram bot (or configure in UI under Settings -> Tools)
       # - TELEGRAM_BOT_TOKEN=123456789:ABC...
       # - TELEGRAM_ALLOWED_USERS=123456789
-      # Optional: OpenAI-compatible AI model (smart search, TL;DR, tagging, YouTube summaries)
+      # Optional: OpenAI-compatible AI model
       # - AI_API_URL=https://openrouter.ai/api/v1
       # - AI_API_KEY=sk-...
       # - AI_MODEL=openai/gpt-4o-mini
-      # Optional: Gotenberg ONLY for fallback screenshots of pages without og:image
-      # - GOTENBERG_URL=http://gotenberg:3000
     volumes:
       - dropkeep_data:/data
-
-  # Optional sidecar ONLY for fallback cover screenshots (run: docker compose --profile screenshots up -d)
-  gotenberg:
-    image: gotenberg/gotenberg:8
-    container_name: dropkeep-gotenberg
-    profiles: ["screenshots"]
-    restart: unless-stopped
-    # If Chromium also needs a proxy:
-    # command: ["gotenberg", "--chromium-proxy-server=http://your-proxy:8080"]
 
 volumes:
   dropkeep_data:
@@ -184,9 +186,9 @@ docker run -d \
   ghcr.io/dimap/dropkeep:latest
 ```
 
-Open `http://localhost:3000` in your browser.
+The app will be available at `http://localhost:3000`.
 
-#### Updating & Version Tags
+#### Updating & Choosing a Version
 
 ```bash
 docker compose pull && docker compose up -d
@@ -195,8 +197,8 @@ docker compose pull && docker compose up -d
 Available image tags:
 - `ghcr.io/dimap/dropkeep:latest` — latest stable release
 - `ghcr.io/dimap/dropkeep:1.5.0` — exact release version
-- `ghcr.io/dimap/dropkeep:1.5` or `:1` — latest release in the `1.5.x` / `1.x` series
-- `ghcr.io/dimap/dropkeep:preview` — manual preview build
+- `ghcr.io/dimap/dropkeep:1.5` or `:1` — latest version in the `1.5.x` / `1.x` branch
+- `ghcr.io/dimap/dropkeep:preview` — test image from a manual build; used to test upcoming features and may contain unexpected bugs.
 
 ### Option 2. Build from Source
 
@@ -205,37 +207,33 @@ git clone https://github.com/dimap/Dropkeep.git dropkeep
 cd dropkeep
 cp .env.example .env
 
-# Run (x86_64 / ARM64 / Raspberry Pi, without Gotenberg)
+# Run (x86_64 / ARM64 / Raspberry Pi)
 docker compose up -d --build
-
-# Or include Gotenberg for fallback cover screenshots:
-docker compose --profile screenshots up -d --build
 ```
 
 ---
 
 ## Environment Variables
 
-Configure via `.env` or the `environment` section in `docker-compose.yml`:
+Configured in `.env` or the `environment` section of `docker-compose.yml`:
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `3000` | Web server port |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Directory for `dropkeep.db`, `snapshots/`, `covers/`, and `videos/` |
-| `APP_PASSWORD` | *(empty)* | Master password for login. Leave empty for open LAN/Tailscale mode or set it in UI |
-| `SESSION_SECRET` | *(auto)* | Secret used to sign session cookies (auto-generated in memory if omitted) |
-| `SCRAPER_PROXY_URL` | *(empty)* | HTTP/HTTPS/SOCKS5 proxy for server-side scraping, snapshots, and proxy-open (`http://host:8080` or `socks5h://gluetun:1080`) |
-| `SCRAPER_PROXY_MODE` | `fallback` | Proxy mode: `fallback` (used only when direct request fails/blocks) or `always` |
-| `GITHUB_TOKEN` | *(empty)* | Optional GitHub PAT for 5,000 req/hr rate limits (public Atom + HTML fallback works without a token) |
-| `GITHUB_SYNC_INTERVAL_MINUTES` | `360` | Background GitHub release sync interval in minutes (`0` disables auto sync) |
-| `TELEGRAM_BOT_TOKEN` | *(empty)* | Telegram bot token from `@BotFather` (also configurable via UI) |
-| `TELEGRAM_ALLOWED_USERS` | *(empty)* | Comma-separated numeric Telegram user/chat IDs allowed to access the bot |
-| `GOTENBERG_URL` | *(empty)* | Optional Gotenberg 8 URL (`http://gotenberg:3000`) only for fallback cover screenshots |
-| `AI_API_URL` | *(empty)* | Base URL for OpenAI-compatible API (`https://openrouter.ai/api/v1`, `http://host.docker.internal:11434/v1`) |
-| `AI_API_KEY` | *(empty)* | API key (not required for local Ollama) |
-| `AI_MODEL` | *(empty)* | Model ID (e.g. `openai/gpt-4o-mini` or `qwen2.5:7b`) |
-| `CORS_ALLOWED_ORIGINS` | *(empty)* | Extra allowed origins (comma-separated; browser extension works out of the box) |
-| `APP_URL` | `http://localhost:3000` | Public URL where Dropkeep is hosted |
+| `APP_PASSWORD` | *(empty)* | Master password for login |
+| `SESSION_SECRET` | *(auto)* | Secret used to sign session cookies |
+| `SCRAPER_PROXY_URL` | *(empty)* | HTTP/HTTPS/SOCKS5 proxy for page fetching, offline snapshots, and proxy viewing (`http://192.168.1.1:8080` or `socks5h://gluetun:1080`) |
+| `SCRAPER_PROXY_MODE` | `fallback` | Proxy mode: `fallback` (only on direct request failure) or `always` |
+| `GITHUB_TOKEN` | *(empty)* | Optional GitHub PAT (raises rate limit to 5,000 req/hr; Atom feeds and HTML fallback work without a token) |
+| `GITHUB_SYNC_INTERVAL_MINUTES` | `360` | Background GitHub release check interval in minutes (`0` disables sync) |
+| `TELEGRAM_BOT_TOKEN` | *(empty)* | Bot token from `@BotFather` (can also be configured in the web UI) |
+| `TELEGRAM_ALLOWED_USERS` | *(empty)* | Comma-separated numeric Telegram user/chat IDs |
+| `AI_API_URL` | *(empty)* | Base URL of an OpenAI-compatible API |
+| `AI_API_KEY` | *(empty)* | Model API key (not required for local Ollama) |
+| `AI_MODEL` | *(empty)* | Model ID (`openai/gpt-4o-mini`, `qwen2.5:7b`, etc.) |
+| `CORS_ALLOWED_ORIGINS` | *(empty)* | Comma-separated list of extra allowed web origins |
+| `APP_URL` | `http://localhost:3000` | Public URL of your Dropkeep instance |
 
 ---
 
@@ -249,18 +247,23 @@ cp .env.example .env
 npm run dev
 ```
 
-Scripts:
-- `npm run dev` — starts Express + Vite dev server on port `3000`
-- `npm run build` — builds production frontend assets into `dist/`
-- `npm run lint` — runs TypeScript type checking (`tsc --noEmit`)
-- `npm start` — runs the production server
+Commands:
+- `npm run dev` — starts Express + Vite in development mode on port `3000`
+- `npm run build` — builds frontend assets into `dist/`
+- `npm run lint` — runs TypeScript type checks (`tsc --noEmit`)
+- `npm start` — starts the built production server
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons, PDF.js (for legacy PDF snapshots)
-- **Backend:** Node.js 22, Express, `better-sqlite3` (WAL), `yt-dlp` + FFmpeg (bundled in Docker), Cheerio, `@mozilla/readability`, `linkedom`, `fflate`, `https-proxy-agent`, `socks-proxy-agent`
-- **Optional:** Gotenberg 8 (Chromium) for fallback cover screenshots, any OpenAI-compatible LLM API, Telegram Bot API
+- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons, PDF.js (for compatibility with older PDF snapshots)
+- **Backend:** Node.js 22, Express, `better-sqlite3` (WAL), `yt-dlp` + FFmpeg (included in the Docker image), Cheerio, `@mozilla/readability`, `linkedom`, `fflate`, `https-proxy-agent`, `socks-proxy-agent`
+- **Optional:** any OpenAI-compatible LLM API, Telegram Bot API
 
-See [Changelog](CHANGELOG.md) ([Русский](CHANGELOG.ru.md)) for release notes.
+## Repository Policy
+
+> [!NOTE]
+> Please note! This project was originally built for personal needs, which shows in some features that are unusual for standard bookmark managers (like the GitHub tracker and notes), though I figured someone else might still find it useful. Because of this, PRs are not accepted. If you like the project and want to build something on top of it, I recommend forking it.
+
+Changelog: [CHANGELOG.md](CHANGELOG.md) ([Русский](CHANGELOG.ru.md)).

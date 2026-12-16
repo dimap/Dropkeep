@@ -38,7 +38,6 @@ const MAX_INLINE_FONTS = 6;
 const MAX_SINGLE_FONT_BYTES = 260_000; // 260 KB per woff2/woff font
 const MAX_TOTAL_FONTS_BYTES = 1_500_000; // 1.5 MB total embedded fonts
 
-export type PdfEngineStatus = 'chromium' | 'chromium_unreachable' | 'builtin';
 export type SnapshotFormat = 'html' | 'pdf';
 
 export interface SnapshotFileInfo {
@@ -46,43 +45,6 @@ export interface SnapshotFileInfo {
   format: SnapshotFormat;
   contentType: string;
   extension: 'html' | 'pdf';
-}
-
-let cachedGotenbergCheck: { status: PdfEngineStatus; checkedAt: number } | null = null;
-const GOTENBERG_HEALTH_TTL_MS = 15_000;
-
-export function getActivePdfEngine(): 'chromium' | 'builtin' {
-  return process.env.GOTENBERG_URL && process.env.GOTENBERG_URL.trim().length > 0
-    ? 'chromium'
-    : 'builtin';
-}
-
-export async function checkGotenbergHealth(): Promise<PdfEngineStatus> {
-  const gotenbergBase = process.env.GOTENBERG_URL?.trim();
-  if (!gotenbergBase) return 'builtin';
-
-  const now = Date.now();
-  if (cachedGotenbergCheck && now - cachedGotenbergCheck.checkedAt < GOTENBERG_HEALTH_TTL_MS) {
-    return cachedGotenbergCheck.status;
-  }
-
-  try {
-    const healthUrl = new URL('/health', gotenbergBase);
-    if (healthUrl.protocol !== 'http:' && healthUrl.protocol !== 'https:') {
-      cachedGotenbergCheck = { status: 'chromium_unreachable', checkedAt: now };
-      return 'chromium_unreachable';
-    }
-    const res = await fetch(healthUrl.toString(), {
-      method: 'GET',
-      signal: AbortSignal.timeout(1500),
-    });
-    const status: PdfEngineStatus = res.ok ? 'chromium' : 'chromium_unreachable';
-    cachedGotenbergCheck = { status, checkedAt: now };
-    return status;
-  } catch {
-    cachedGotenbergCheck = { status: 'chromium_unreachable', checkedAt: now };
-    return 'chromium_unreachable';
-  }
 }
 
 function resolveSnapshotPath(bookmarkId: string, ext: 'html' | 'pdf'): string {

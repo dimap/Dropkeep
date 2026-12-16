@@ -5,7 +5,6 @@ import Database from 'better-sqlite3';
 import { removeCoverScreenshotByUrl } from './screenshot.ts';
 import { extractDomain, sanitizeBookmarkUrl, sanitizeMediaUrl } from './security.ts';
 import {
-  getActivePdfEngine,
   getTotalSnapshotsSizeBytes,
   removeSnapshotFile,
 } from './snapshot.ts';
@@ -1605,7 +1604,6 @@ export function getSmartStats(): {
   dbSizeBytes: number;
   snapshotsSizeBytes: number;
   videosSizeBytes: number;
-  pdfEngine: 'chromium' | 'builtin';
   dbPath: string;
 } {
   const q = (sql: string) => (db.prepare(sql).get() as { c: number }).c;
@@ -1664,7 +1662,6 @@ export function getSmartStats(): {
     dbSizeBytes,
     snapshotsSizeBytes: getTotalSnapshotsSizeBytes(),
     videosSizeBytes: getTotalVideosSizeBytes(),
-    pdfEngine: getActivePdfEngine(),
     dbPath: DB_PATH,
   };
 }

@@ -17,7 +17,6 @@ import {
   setSetting,
   updateBookmark,
 } from './db.ts';
-import { captureCoverScreenshot, isBrowserConfigured } from './screenshot.ts';
 import { getInternalScraperProxyConfig, scrapeUrlMetadata } from './scraper.ts';
 import type { BookmarkRecord, BookmarkType, CollectionRecord } from './types.ts';
 import { isYouTubeUrl } from './youtube.ts';
@@ -1041,15 +1040,7 @@ async function createBookmarkFromUrlInput(
   extra: { tags?: string[]; note?: string; lang?: BotLang }
 ): Promise<BookmarkRecord> {
   const meta = await scrapeUrlMetadata(rawUrl);
-  let cover = meta.cover;
-  if (!cover && isBrowserConfigured()) {
-    try {
-      const shot = await captureCoverScreenshot(meta.url || rawUrl);
-      if (shot) cover = shot;
-    } catch {
-      // non-fatal
-    }
-  }
+  const cover = meta.cover;
 
   let title = meta.title;
   let excerpt = meta.excerpt;

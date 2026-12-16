@@ -74,7 +74,6 @@ const EMPTY_STATS: SmartStats = {
   videosSizeBytes: 0,
   ytDlpAvailable: false,
   dbPath: '',
-  pdfEngine: 'builtin',
 };
 
 const FILTER_TITLES: Record<SmartFilter, string> = {
